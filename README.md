@@ -177,6 +177,12 @@ assets, package metadata, a Windows PyInstaller spec and a self-contained README
 The minimal action uses `ApplicationContext` directly. The destination must be
 new; existing directories and files are never overwritten.
 
+On startup the generated plugin enables `INFO` logging to stderr. Without a
+console, `Plugin.exe` writes to `%USERPROFILE%\.mirabox\com.example.hello\plugin.log`
+with rotation. The plugin logger shares the SDK queue under `mirabox_sdk.plugins`.
+In `bootstrap.py`, `error_observer=observe_error` reports protocol and callback
+errors, while `observe_command` reports asynchronous display failures.
+
 Copy the validated `com.example.hello.sdPlugin` directory into
 `%APPDATA%\HotSpot\StreamDock\plugins\`, restart Stream Dock and add
 **Examples → Hello**. Tests work on Linux/WSL too: install with

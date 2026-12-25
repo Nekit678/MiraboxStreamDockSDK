@@ -13,11 +13,13 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
+from textwrap import dedent
 from unittest.mock import patch
 
 import mirabox_sdk
 from mirabox_sdk import __version__, property_inspector_client_bytes
 from mirabox_sdk.resource_cli import main
+from tests.test_sdk import registration_info_data
 
 SDK_IMPORT_ROOT = Path(mirabox_sdk.__file__).resolve().parents[1]
 
@@ -100,6 +102,50 @@ class ScaffoldingTests(unittest.TestCase):
                     mismatch = self._validate(project, bundle)
                     self.assertEqual(mismatch.returncode, 1)
                     self.assertIn("not registered", mismatch.stderr)
+
+    def test_entry_point_logs_to_stderr_or_a_per_plugin_file_without_a_console(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory) / "plugin"
+            uuid = "com.example.hello"
+            result, output = self._init(project, uuid, "Hello")
+            self.assertEqual(result, 0, output)
+            args = ["-port", "12345", "-pluginUUID", uuid, "-registerEvent", "registerPlugin"]
+            console = self._run(project, "-m", "dock_plugin", *args, "-info", "{broken")
+            self.assertEqual(console.returncode, 2, console.stderr)
+            self.assertIn("Starting plugin", console.stderr)
+            self.assertIn("invalid launch arguments", console.stderr)
+
+            windowed = self._run(
+                project,
+                "-c",
+                dedent("""
+                    import sys
+                    from pathlib import Path
+                    from unittest.mock import Mock, patch
+                    from dock_plugin import __main__, bootstrap
+
+                    def fail_startup(arguments):
+                        completion = Mock()
+                        completion.exception.return_value = TimeoutError("private command")
+                        bootstrap.observe_command(completion)
+                        raise RuntimeError("private startup")
+
+                    with (
+                        patch.object(sys, "stderr", None),
+                        patch.object(Path, "home", return_value=Path.cwd()),
+                        patch.object(__main__, "build_application", fail_startup),
+                    ):
+                        raise SystemExit(__main__.main())
+                """),
+                *args,
+                "-info",
+                json.dumps(registration_info_data()),
+            )
+            self.assertEqual(windowed.returncode, 1, windowed.stderr)
+            logs = (project / ".mirabox" / uuid / "plugin.log").read_text(encoding="utf-8")
+            self.assertIn("Display command failed; exception_type=TimeoutError", logs)
+            self.assertIn("exception_type=RuntimeError", logs)
+            self.assertNotIn("private", logs)
 
     def test_refuses_existing_directories_and_files_without_changes(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

@@ -14,6 +14,7 @@ from mirabox_sdk import (
     KeyDownEvent,
     PluginLaunchArguments,
     RuntimeDispatcherConfig,
+    SdkDiagnostic,
     SendToPluginEvent,
     StreamDockApplication,
     WillAppearEvent,
@@ -24,7 +25,18 @@ PLUGIN_UUID = @@UUID_JSON@@
 ACTION_UUID = @@ACTION_JSON@@
 ACTION_REGISTRY = ActionRegistry[ApplicationContext]()
 RUNTIME_CONFIG = RuntimeDispatcherConfig(callback_drain_timeout=1.0, shutdown_timeout=5.0)
-logger = logging.getLogger(__name__)
+logger = logging.getLogger(f"mirabox_sdk.plugins.{PLUGIN_UUID}")
+
+
+def observe_error(diagnostic: SdkDiagnostic) -> None:
+    # Called on SDK workers. Queue metadata only; diagnostic.error may contain secrets.
+    logger.log(
+        logging.WARNING if diagnostic.category == "protocol_error" else logging.ERROR,
+        "Observed SDK error; category=%s callback=%s exception_type=%s",
+        diagnostic.category,
+        diagnostic.callback,
+        diagnostic.exception_type,
+    )
 
 
 def observe_command(completion: CommandFuture) -> None:
@@ -57,5 +69,6 @@ def build_application(arguments: PluginLaunchArguments) -> StreamDockApplication
         arguments,
         action_factory=ACTION_REGISTRY,
         action_dependencies_factory=lambda context: context,
+        error_observer=observe_error,
         runtime_config=RUNTIME_CONFIG,
     )

@@ -14,7 +14,7 @@ from dock_plugin.bootstrap import ACTION_UUID, PLUGIN_UUID
 
 
 class PluginTests(unittest.TestCase):
-    def test_registration_press_reset_and_shutdown(self) -> None:
+    def _harness(self) -> StreamDockHarness:
         arguments = PluginLaunchArguments(
             port=12345,
             plugin_uuid=PLUGIN_UUID,
@@ -36,7 +36,10 @@ class PluginTests(unittest.TestCase):
         )
         # Exercise the production bootstrap's options with the public harness.
         with patch.object(bootstrap, "create_stream_dock_application", StreamDockHarness):
-            harness = cast(StreamDockHarness, bootstrap.build_application(arguments))
+            return cast(StreamDockHarness, bootstrap.build_application(arguments))
+
+    def test_registration_press_reset_and_shutdown(self) -> None:
+        harness = self._harness()
         with harness:
             harness.assert_registration()
             identity: JsonObject = {"action": ACTION_UUID, "context": "button", "device": "device"}
@@ -66,6 +69,35 @@ class PluginTests(unittest.TestCase):
         self.assertIsNotNone(outcome)
         assert outcome is not None
         self.assertTrue(outcome.successful)
+
+    def test_observer_reports_errors_without_sensitive_data(self) -> None:
+        with (
+            self.assertLogs(bootstrap.logger, level="WARNING") as records,
+            patch.object(
+                bootstrap.PressAction, "on_will_appear", side_effect=ValueError("private")
+            ),
+            self._harness() as harness,
+        ):
+            harness.send_json("{broken")
+            harness.send_event(
+                "willAppear",
+                action=ACTION_UUID,
+                context="button",
+                device="device",
+                payload={
+                    "settings": {"token": "private"},
+                    "coordinates": {"column": 0, "row": 0},
+                    "controller": "Keypad",
+                    "isInMultiAction": False,
+                },
+            )
+            harness.wait_for_events(1)
+        logs = "\n".join(records.output)
+        self.assertIn("category=protocol_error", logs)
+        self.assertIn("category=callback_error", logs)
+        self.assertIn("callback=on_will_appear", logs)
+        self.assertIn("exception_type=ValueError", logs)
+        self.assertNotIn("private", logs)
 
 
 if __name__ == "__main__":

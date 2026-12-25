@@ -34,8 +34,8 @@ executable must be built on Windows with PyInstaller 6.
    python -m unittest discover -s tests -v
    ```
 
-   This exercises registration, `willAppear`, `keyDown`, PI reset and successful
-   shutdown through the real runtime. No socket or Stream Dock is required.
+   The tests cover registration, `willAppear`, `keyDown`, PI reset, error
+   reporting and shutdown through the real runtime. No socket or device is required.
 
 3. Build and assemble the Windows bundle:
 
@@ -61,6 +61,24 @@ executable must be built on Windows with PyInstaller 6.
 UUIDs, bundle paths and `CodePath` are generated together. Before distribution,
 edit the author, category, tooltip and supported platforms in `manifest.json`.
 Create another project with `init-plugin` to choose a different UUID.
+
+## First-run logs
+
+Look for `Starting plugin` in stderr during a console run. The windowed
+`Plugin.exe` writes to `%USERPROFILE%\.mirabox\@@UUID@@\plugin.log`.
+The SDK rotates the file at 5 MiB and keeps three backups.
+
+`src/dock_plugin/__main__.py` calls `configure_logging(level="INFO", ...)`
+at startup and drains the queue on exit. It leaves the root logger alone.
+Use `logger` from `bootstrap.py` or `logger.getChild("service")` for plugin
+messages. These loggers share the SDK queue under `mirabox_sdk.plugins.@@UUID@@`.
+Loggers outside `mirabox_sdk` need their own configuration.
+
+The SDK logs diagnostic details such as field paths and source locations.
+The plugin's `error_observer` in `bootstrap.py` also records a short summary
+for each protocol or callback error. Keep this handler quick and thread-safe.
+Avoid logging `diagnostic.error` or payloads, which may contain secrets.
+Failures after a display command is accepted go to `observe_command`.
 
 ## Lifecycle
 

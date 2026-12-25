@@ -177,6 +177,14 @@ mirabox-sdk validate-plugin com.example.hello.sdPlugin --registry dock_plugin.bo
 Минимальный action использует `ApplicationContext` напрямую. Каталог назначения
 должен быть новым; существующие файлы и каталоги не перезаписываются.
 
+При запуске сгенерированный плагин включает логирование уровня `INFO` в stderr.
+Без консоли `Plugin.exe` пишет в файл с ротацией
+`%USERPROFILE%\.mirabox\com.example.hello\plugin.log`.
+Логгер плагина в пространстве имён `mirabox_sdk.plugins` использует очередь SDK.
+В `bootstrap.py` функция `observe_error` подключена через `error_observer` и получает
+ошибки протокола и обработчиков событий. О сбоях асинхронного обновления
+заголовка сообщает `observe_command`.
+
 Скопируйте проверенный `com.example.hello.sdPlugin` в
 `%APPDATA%\HotSpot\StreamDock\plugins\`, перезапустите Stream Dock и добавьте
 **Examples → Hello**. Тесты работают и в Linux/WSL: установите проект через

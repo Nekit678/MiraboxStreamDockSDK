@@ -2,14 +2,39 @@
 
 from __future__ import annotations
 
-from mirabox_sdk import run_plugin_cli
+import logging
+import sys
+from pathlib import Path
 
-from dock_plugin.bootstrap import build_application
+from mirabox_sdk import configure_logging, run_plugin_cli
+
+from dock_plugin.bootstrap import PLUGIN_UUID, build_application, logger
+
+
+def _lifecycle_metadata(record: logging.LogRecord) -> bool:
+    # CLI exceptions can chain the original plugin error, including sensitive data.
+    if record.exc_info is not None:
+        record.msg = f"{record.getMessage()}; exception_type={type(record.exc_info[1]).__name__}"
+        record.args = ()
+        record.exc_info = None
+        record.exc_text = None
+    return True
 
 
 def main(argv: list[str] | None = None) -> int:
-    # The CLI checks shutdown_outcome and returns 1 for failed/incomplete cleanup.
-    return run_plugin_cli(build_application, argv)
+    # The windowed PyInstaller executable has no stderr.
+    log_file = None
+    if sys.stderr is None:
+        log_file = Path.home() / ".mirabox" / PLUGIN_UUID / "plugin.log"
+    configure_logging(level="INFO", log_file=log_file)
+    lifecycle = logger.getChild("lifecycle")
+    lifecycle.addFilter(_lifecycle_metadata)
+    try:
+        lifecycle.info("Starting plugin")
+        return run_plugin_cli(build_application, argv, application_logger=lifecycle)
+    finally:
+        lifecycle.removeFilter(_lifecycle_metadata)
+        configure_logging(enabled=False)  # Drain queued records before exiting.
 
 
 if __name__ == "__main__":
