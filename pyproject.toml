@@ -76,7 +76,7 @@ target-version = "py311"
 select = ["E", "F", "I", "UP", "B"]
 
 [tool.mypy]
-files = ["src/mirabox_sdk", "examples/counter_plugin/src", "examples/background_service/src", "tests/typing"]
+files = ["src/mirabox_sdk", "examples/counter_plugin/src", "examples/background_service/src", "examples/batched_settings/src", "tests/typing"]
 follow_imports = "normal"
 python_version = "3.11"
 warn_unused_ignores = true

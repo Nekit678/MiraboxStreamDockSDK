@@ -405,6 +405,11 @@ mutator or codec. Retain a rejected operation for an application service to retr
 after the active transaction finishes. Synchronous writes wait and then use the
 latest committed state.
 
+The [batched settings plugin](examples/batched_settings/README.md) combines
+presses and signed dial ticks while a write is in flight. It uses one writer
+per local counter and one shared by all global counters. Its tests show how to
+retain input received during a failed write and stop with a command outstanding.
+
 ```python
 import logging
 from time import monotonic
@@ -1069,6 +1074,7 @@ only after successful sending, before its persistence future completes.
 Overlapping async action writes raise `ActionSettingsBusyError` before encoding;
 synchronous writes and incoming settings wait for the pending write to finish.
 `Action.set_settings()` remains synchronous and accepts a deadline.
+See the [batched settings example](examples/batched_settings/README.md) for rapid input.
 Run slow external I/O in an application service and give dependency clients
 finite operation deadlines. A command-future wait timeout does not impose a
 transport deadline.
@@ -1423,6 +1429,7 @@ MiraboxStreamDockSDK/
 │   └── property_inspector/            # Browser-side SDK resource
 ├── examples/counter_plugin/           # Complete buildable plugin
 ├── examples/background_service/       # Complete managed background worker example
+├── examples/batched_settings/         # Async local and shared counters
 ├── tests/                             # SDK and release-tool tests
 ├── scripts/                           # Version and distribution verification
 └── .github/workflows/                 # CI and Trusted Publishing release jobs
@@ -1439,6 +1446,8 @@ PYTHONPATH=examples/counter_plugin/src \
   python -m unittest discover -s examples/counter_plugin/tests -v
 PYTHONPATH=examples/background_service/src \
   python -m unittest discover -s examples/background_service/tests -v
+PYTHONPATH=examples/batched_settings/src \
+  python -m unittest discover -s examples/batched_settings/tests -v
 python -m compileall -q src tests scripts examples
 ruff check src tests scripts examples
 ruff format --check src tests scripts examples

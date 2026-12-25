@@ -35,6 +35,8 @@ long-lived PyPI token is required.
    python -m unittest discover -s tests -v
    PYTHONPATH=examples/counter_plugin/src \
      python -m unittest discover -s examples/counter_plugin/tests -v
+   PYTHONPATH=examples/batched_settings/src \
+     python -m unittest discover -s examples/batched_settings/tests -v
    python -m compileall -q src tests scripts examples
    ruff check src tests scripts examples
    ruff format --check src tests scripts examples

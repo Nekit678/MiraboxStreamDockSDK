@@ -1,0 +1,37 @@
+{
+  "Actions": [
+    {
+      "UUID": "com.example.batched.local",
+      "Name": "Local counter",
+      "Tooltip": "Press or turn to change this counter",
+      "Icon": "assets/icon.svg",
+      "Controllers": ["Keypad", "Knob"],
+      "UserTitleEnabled": false,
+      "States": [
+        {"Image": "assets/icon.svg", "ShowTitle": true, "TitleAlignment": "bottom", "FontSize": "18"}
+      ]
+    },
+    {
+      "UUID": "com.example.batched.shared",
+      "Name": "Shared counter",
+      "Tooltip": "Press or turn to change the counter shared by all shared controls",
+      "Icon": "assets/icon.svg",
+      "Controllers": ["Keypad", "Knob"],
+      "UserTitleEnabled": false,
+      "States": [
+        {"Image": "assets/icon.svg", "ShowTitle": true, "TitleAlignment": "bottom", "FontSize": "18"}
+      ]
+    }
+  ],
+  "Version": "0.1.0",
+  "Name": "Batched settings",
+  "Icon": "assets/icon.svg",
+  "CategoryIcon": "assets/icon.svg",
+  "Category": "Examples",
+  "Description": "Local and shared counters with batched asynchronous saves",
+  "CodePath": "BatchedPlugin.exe",
+  "SDKVersion": 1,
+  "Author": "Nekit678",
+  "OS": [{"Platform": "windows", "MinimumVersion": "11"}],
+  "Software": {"MinimumVersion": "2.10.179.426"}
+}

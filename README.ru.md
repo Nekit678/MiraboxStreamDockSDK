@@ -409,6 +409,14 @@ application.global_settings.update(append_items, deadline=monotonic() + 1.0)
 из application service после завершения активной транзакции. Синхронные записи
 дожидаются её результата и используют последнее committed состояние.
 
+В [примере плагина с двумя счётчиками](examples/batched_settings/README.md)
+нажатия клавиш и энкодера добавляют единицу, а поворот добавляет `ticks` с учётом
+знака. Пока идёт запись, плагин суммирует новые изменения отдельно для каждого
+локального счётчика и один раз для всех кнопок и энкодеров общего счётчика.
+Если при значении 10 не удалось записать +5, накопленные за это время −3
+дадут 7. При остановке плагин отбрасывает неотправленные изменения, сообщает
+об этом в журнале и пытается отменить команду, если отправка ещё не началась.
+
 ```python
 import logging
 from time import monotonic
@@ -1084,6 +1092,7 @@ callbacks и `FakeStreamDockSender`, чтобы тесты выявляли ри
 отправки, до завершения persistence future. Параллельная async-запись настроек
 одного action вызывает `ActionSettingsBusyError` до кодирования; синхронные
 записи и входящие настройки ждут завершения текущей записи.
+Обработку частых событий показывает [пример с двумя счётчиками](examples/batched_settings/README.md).
 `Action.set_settings()` остаётся синхронным и принимает deadline. Длительный внешний
 I/O выполняйте в application service, задавая клиентам зависимостей конечные
 deadlines операций. Timeout ожидания future не задаёт deadline transport.
@@ -1443,6 +1452,7 @@ MiraboxStreamDockSDK/
 │   └── property_inspector/            # Ресурс браузерного SDK
 ├── examples/counter_plugin/           # Полный собираемый плагин
 ├── examples/background_service/       # Полный пример управляемого фонового worker
+├── examples/batched_settings/         # Асинхронная запись настроек двух счётчиков
 ├── tests/                             # Тесты SDK и release-инструментов
 ├── scripts/                           # Проверка версий и дистрибутивов
 └── .github/workflows/                 # CI и релизы через Trusted Publishing
@@ -1460,6 +1470,8 @@ PYTHONPATH=examples/counter_plugin/src \
   python -m unittest discover -s examples/counter_plugin/tests -v
 PYTHONPATH=examples/background_service/src \
   python -m unittest discover -s examples/background_service/tests -v
+PYTHONPATH=examples/batched_settings/src \
+  python -m unittest discover -s examples/batched_settings/tests -v
 python -m compileall -q src tests scripts examples
 ruff check src tests scripts examples
 ruff format --check src tests scripts examples

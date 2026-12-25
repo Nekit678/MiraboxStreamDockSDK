@@ -219,6 +219,11 @@ jobs:
         env:
           PYTHONPATH: examples/background_service/src
 
+      - name: Test batched settings example
+        run: python -m unittest discover -s examples/batched_settings/tests -v
+        env:
+          PYTHONPATH: examples/batched_settings/src
+
   typecheck:
     name: Static typing (Python 3.11)
     runs-on: ubuntu-latest
@@ -336,3 +341,11 @@ jobs:
           mirabox-sdk validate-plugin examples/background_service/com.example.heartbeat.sdPlugin --registry heartbeat_plugin.bootstrap:ACTION_REGISTRY
         env:
           PYTHONPATH: examples/background_service/src
+
+      - name: Build and validate the batched settings bundle
+        run: |
+          python -m PyInstaller --clean --noconfirm --distpath build/batched-dist --workpath build/batched-work examples/batched_settings/build.spec
+          Copy-Item build/batched-dist/BatchedPlugin.exe examples/batched_settings/com.example.batched.sdPlugin/
+          mirabox-sdk validate-plugin examples/batched_settings/com.example.batched.sdPlugin --registry batched_plugin.bootstrap:ACTION_REGISTRY
+        env:
+          PYTHONPATH: examples/batched_settings/src
