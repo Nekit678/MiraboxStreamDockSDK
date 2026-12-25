@@ -9,6 +9,7 @@ import threading
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from time import monotonic
 from unittest.mock import Mock, patch
 
 from heartbeat_plugin import __main__ as entrypoint
@@ -65,13 +66,18 @@ class _FailedSender(FakeStreamDockSender):
         super().__init__()
         self.error = error
 
-    def send_async(self, command: StreamDockCommand) -> CommandFuture:
+    def send_async(
+        self, command: StreamDockCommand, *, deadline: float | None = None
+    ) -> CommandFuture:
         raise self.error
 
 
 class _PendingSender(FakeStreamDockSender):
-    def send_async(self, command: StreamDockCommand) -> CommandFuture:
-        return CommandFuture()
+    def send_async(
+        self, command: StreamDockCommand, *, deadline: float | None = None
+    ) -> CommandFuture:
+        self.deadline = deadline
+        return CommandFuture(deadline=deadline)
 
 
 class BackgroundServiceTests(unittest.TestCase):
@@ -120,13 +126,36 @@ class BackgroundServiceTests(unittest.TestCase):
             )
             harness.send_event("keyDown", **identity, payload=payload)
             harness.wait_for_events(2)
-            harness.assert_command(
-                "setTitle", context="button", payload={"title": "Pressed", "target": 0}
-            )
         finally:
             harness.stop()
+        # Acknowledging the key event can precede the asynchronous title update.
+        harness.assert_command(
+            "setTitle", context="button", payload={"title": "Pressed", "target": 0}
+        )
         self.assertTrue(harness.application.shutdown_outcome.successful)
         self.assertFalse(any(thread.name == "plugin-heartbeat" for thread in threading.enumerate()))
+
+    def test_pending_title_failure_is_observed_without_waiting(self) -> None:
+        sender = Mock(spec=FakeStreamDockSender)
+        pending = CommandFuture()
+        sender.send_async.return_value = pending
+        action = bootstrap.StatusAction(
+            bootstrap.ACTION_UUID,
+            "button",
+            {},
+            replace(self._harness().context, stream_dock=sender),
+        )
+        start = monotonic()
+        action.on_key_down(Mock())
+
+        sender.send.assert_not_called()
+        sender.send_async.assert_called_once()
+        deadline = sender.send_async.call_args.kwargs["deadline"]
+        self.assertGreater(deadline, start)
+        self.assertLessEqual(deadline, monotonic() + 1.0)
+        with self.assertLogs(bootstrap.logger, level="ERROR") as records:
+            self.assertTrue(pending.cancel())
+        self.assertIn("exception_type=OutboundCommandCancelledError", records.output[0])
 
     def test_shutdown_before_readiness_does_not_send_a_heartbeat(self) -> None:
         harness = self._harness()
@@ -245,11 +274,15 @@ class BackgroundServiceTests(unittest.TestCase):
         self.assertIs(outcome.cleanup_failures[0].error.__cause__, failure)
 
     def test_command_wait_timeout_is_retained_and_joined(self) -> None:
-        service = self._service(_PendingSender())
+        sender = _PendingSender()
+        service = self._service(sender)
+        start = monotonic()
         with self.assertLogs("mirabox_sdk.examples.heartbeat", level="ERROR"):
             service.start()
             self.assertTrue(service.finished.wait(2))
         self.assertIsInstance(service.failure, TimeoutError)
+        self.assertGreater(sender.deadline, start)
+        self.assertLessEqual(sender.deadline, monotonic() + 0.25)
         with self.assertRaisesRegex(RuntimeError, "Heartbeat worker failed"):
             service.stop()
 
@@ -266,7 +299,9 @@ class BackgroundServiceTests(unittest.TestCase):
         release = threading.Event()
 
         class ClosingSender(FakeStreamDockSender):
-            def send_async(self, command: StreamDockCommand) -> CommandFuture:
+            def send_async(
+                self, command: StreamDockCommand, *, deadline: float | None = None
+            ) -> CommandFuture:
                 entered.set()
                 release.wait(2)
                 raise OutboundCommandBusClosedError("closed during shutdown")

@@ -8,10 +8,24 @@ The example demonstrates:
 
 - an `ActionRegistry` and one action instance per Stream Dock context;
 - persistent action settings;
-- commands that update a key title;
+- asynchronous key title updates with a completion callback;
 - Property Inspector messages in both directions;
 - a `.sdPlugin` manifest and assets;
 - PyInstaller packaging and isolated behavior tests.
+
+## Saving and displaying the count
+
+Each press or reset calls `set_settings()` with a one-second monotonic deadline.
+The handler waits for the send so the next press sees the committed count.
+If the write fails, the previous count stays in place and the handler skips
+the title update.
+
+`set_title_async()` has its own one-second deadline. Queue rejection raises
+immediately. Once accepted, the command can finish after the handler returns.
+`observe_display` checks `exception(timeout=0)` and logs only the error type.
+It never waits or accesses action state. A failed title update leaves the
+saved count intact. The CLI logs to stderr or, for the windowed executable,
+to `~/.mirabox/com.example.counter/plugin.log`.
 
 ## Layout
 

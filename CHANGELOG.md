@@ -67,6 +67,9 @@ change public APIs between minor versions.
 
 ### Changed
 
+- Give tutorial commands finite monotonic deadlines. The quick start, Counter
+  and Heartbeat examples now observe asynchronous title updates. Counter still
+  saves each change synchronously before displaying it.
 - Transfer retained event sizes from the typed queue through the pump to keyed
   selection/admission instead of walking each payload three times (N-06).
   Measure initial admissions outside queue/scheduler locks; recalculate on

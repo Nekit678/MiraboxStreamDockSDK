@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import logging
+import sys
+from pathlib import Path
 
-from heartbeat_plugin.bootstrap import build_application
+from heartbeat_plugin.bootstrap import PLUGIN_UUID, build_application
 from mirabox_sdk import configure_logging, run_plugin_cli
 
 
@@ -22,7 +24,10 @@ class _LifecycleMetadataFilter(logging.Filter):
 
 
 def main(argv: list[str] | None = None) -> int:
-    configure_logging()
+    log_file = None
+    if sys.stderr is None:
+        log_file = Path.home() / ".mirabox" / PLUGIN_UUID / "plugin.log"
+    configure_logging(log_file=log_file)
     logger = logging.getLogger("mirabox_sdk.examples.heartbeat.lifecycle")
     metadata_filter = _LifecycleMetadataFilter()
     logger.addFilter(metadata_filter)
@@ -30,6 +35,7 @@ def main(argv: list[str] | None = None) -> int:
         return run_plugin_cli(build_application, argv, application_logger=logger)
     finally:
         logger.removeFilter(metadata_filter)
+        configure_logging(enabled=False)
 
 
 if __name__ == "__main__":

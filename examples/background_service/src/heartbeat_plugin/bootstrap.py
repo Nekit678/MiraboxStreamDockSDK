@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import logging
+from time import monotonic
 
 from mirabox_sdk import (
     Action,
     ActionRegistry,
     ApplicationContext,
+    CommandFuture,
     JsonObject,
     KeyDownEvent,
     PluginLaunchArguments,
@@ -26,13 +28,23 @@ ACTION_REGISTRY = ActionRegistry[ApplicationContext]()
 logger = logging.getLogger("mirabox_sdk.examples.heartbeat")
 
 
+def observe_display(completion: CommandFuture) -> None:
+    error = completion.exception(timeout=0)
+    if error is not None:
+        logger.error("Display command failed; exception_type=%s", type(error).__name__)
+
+
 @ACTION_REGISTRY.register(ACTION_UUID)
 class StatusAction(Action[JsonObject, ApplicationContext]):
+    def _render(self, title: str) -> None:
+        completion = self.set_title_async(title, deadline=monotonic() + 1.0)
+        completion.add_done_callback(observe_display)
+
     def on_will_appear(self, event: WillAppearEvent) -> None:
-        self.set_title("Heartbeat")
+        self._render("Heartbeat")
 
     def on_key_down(self, event: KeyDownEvent) -> None:
-        self.set_title("Pressed")
+        self._render("Pressed")
 
 
 def observe_error(diagnostic: SdkDiagnostic) -> None:

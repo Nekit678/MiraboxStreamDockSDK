@@ -91,7 +91,8 @@ class HeartbeatService:
                 count += 1
                 try:
                     completion = self._context.stream_dock.send_async(
-                        LogMessageCommand(message=f"Heartbeat {count}")
+                        LogMessageCommand(message=f"Heartbeat {count}"),
+                        deadline=monotonic() + COMMAND_TIMEOUT,
                     )
                     completion.result(timeout=COMMAND_TIMEOUT)
                 except OutboundCommandBusClosedError:

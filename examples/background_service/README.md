@@ -47,11 +47,19 @@ deadlock. The worker waits in 50 ms increments, checking both local cancellation
 and `context.stop_signal`; terminal readiness ends the wait and preserves an
 initialization failure.
 
-Commands go through `context.stream_dock.send_async()` and
-`completion.result(timeout=0.25)`. A timeout ends this worker; it does not retract
-an already submitted command. Any external I/O added here needs its own finite
-timeout. Background threads must use the sender or their own locked data,
-instead of reading or mutating an action's context-local fields.
+The worker passes `deadline=monotonic() + 0.25` to `context.stream_dock.send_async()`
+to bound queueing and transport. Its separate `completion.result(timeout=0.25)`
+limits how long the worker waits. A wait timeout ends the worker without
+cancelling the command. Any external I/O added here needs its own finite
+timeout. Background threads use the sender or their own locked data and leave
+action state to the action callbacks.
+
+The status action submits each title with `set_title_async()` and a one-second
+monotonic deadline. Queue rejection reaches the SDK error observer immediately.
+For accepted commands, `observe_display` checks `exception(timeout=0)` on
+completion and logs only the error type. It never waits or reads action state.
+The CLI logs to stderr or, for the windowed executable, to
+`~/.mirabox/com.example.heartbeat/plugin.log`.
 
 `application.stop()` requests cooperative cancellation before runtime resources
 close. The worker checks it before each new operation and at most every 50 ms

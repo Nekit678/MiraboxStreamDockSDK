@@ -206,22 +206,33 @@ UUID и верните настроенный `StreamDockApplication` из фа�
 ```python
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
+from time import monotonic
 
 from mirabox_sdk import (
     Action,
     ActionRegistry,
+    CommandFuture,
     JsonObject,
     KeyDownEvent,
     PluginLaunchArguments,
     StreamDockApplication,
     StreamDockSender,
     WillAppearEvent,
+    configure_logging,
     create_stream_dock_application,
     run_plugin_cli,
 )
 
 ACTION_UUID = "com.example.counter.increment"
+logger = logging.getLogger("mirabox_sdk.examples.counter")
+
+
+def observe_display(completion: CommandFuture) -> None:
+    error = completion.exception(timeout=0)
+    if error is not None:
+        logger.error("Display command failed; exception_type=%s", type(error).__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -234,16 +245,19 @@ registry: ActionRegistry[Dependencies] = ActionRegistry()
 
 @registry.register(ACTION_UUID)
 class CounterAction(Action[JsonObject, Dependencies]):
+    def _count(self) -> int:
+        value = self.settings.get("count", 0)
+        return value if type(value) is int and value >= 0 else 0
+
     def _render(self) -> None:
-        count = self.settings.get("count", 0)
-        self.set_title(str(count if type(count) is int else 0))
+        completion = self.set_title_async(str(self._count()), deadline=monotonic() + 1.0)
+        completion.add_done_callback(observe_display)
 
     def on_will_appear(self, _event: WillAppearEvent) -> None:
         self._render()
 
     def on_key_down(self, _event: KeyDownEvent) -> None:
-        count = self.settings.get("count", 0)
-        self.set_settings({"count": (count if type(count) is int else 0) + 1})
+        self.set_settings({"count": self._count() + 1}, deadline=monotonic() + 1.0)
         self._render()
 
 
@@ -256,8 +270,23 @@ def build_application(arguments: PluginLaunchArguments) -> StreamDockApplication
 
 
 if __name__ == "__main__":
-    raise SystemExit(run_plugin_cli(build_application))
+    configure_logging()
+    try:
+        raise SystemExit(run_plugin_cli(build_application))
+    finally:
+        configure_logging(enabled=False)
 ```
+
+Для каждой команды задаём отдельный абсолютный дедлайн по часам `monotonic()` —
+через секунду с момента вызова. Обработчик ждёт завершения `set_settings()`,
+чтобы следующее нажатие учитывало сохранённое значение. При ошибке записи
+счётчик остаётся прежним, и обработчик пропускает обновление заголовка.
+
+`set_title_async()` возвращает `CommandFuture` без ожидания отправки. Если
+очередь отклоняет команду, исключение возникает сразу. Для принятой команды
+`observe_display` проверяет готовый результат и записывает в журнал только тип
+ошибки. Этот код может выполняться в другом потоке, поэтому он ничего не ждёт
+и не обращается к состоянию действия.
 
 Точно такой же UUID действия должен быть объявлен в `manifest.json` плагина.
 Stream Dock создаёт и удаляет контексты событиями `willAppear` и
@@ -349,6 +378,9 @@ application и context-aware фабрик зависимостей actions и se
 или некорректный итоговый JSON откатывает всё обновление:
 
 ```python
+from time import monotonic
+
+
 def append_items(settings: JsonObject) -> None:
     items = settings.get("items")
     if not isinstance(items, list):
@@ -356,7 +388,7 @@ def append_items(settings: JsonObject) -> None:
     items.extend(values)
 
 
-application.global_settings.update(append_items)
+application.global_settings.update(append_items, deadline=monotonic() + 1.0)
 ```
 
 После успешного callback транзакция валидирует весь черновик и сохраняет его
@@ -379,6 +411,7 @@ application.global_settings.update(append_items)
 
 ```python
 import logging
+from time import monotonic
 
 from mirabox_sdk import CommandFuture
 
@@ -391,7 +424,7 @@ def observe_command(completion: CommandFuture) -> None:
         logger.error("Outbound command failed; exception_type=%s", type(error).__name__)
 
 
-completion = application.global_settings.update_async(append_items)
+completion = application.global_settings.update_async(append_items, deadline=monotonic() + 1.0)
 completion.add_done_callback(observe_command)
 ```
 
@@ -620,10 +653,14 @@ registration, settings, codecs, queues и action dispatcher. Он принима
 Передайте те же launch arguments и factories, что используются в приложении:
 
 ```python
+import logging
+from time import monotonic
+
 from mirabox_sdk import (
     Action,
     ActionRegistry,
     ApplicationContext,
+    CommandFuture,
     JsonObject,
     PluginLaunchArguments,
     WillAppearEvent,
@@ -631,12 +668,20 @@ from mirabox_sdk import (
 from mirabox_sdk.testing import StreamDockHarness
 
 registry = ActionRegistry[ApplicationContext]()
+logger = logging.getLogger(__name__)
+
+
+def observe_display(completion: CommandFuture) -> None:
+    error = completion.exception(timeout=0)
+    if error is not None:
+        logger.error("Display command failed; exception_type=%s", type(error).__name__)
 
 
 @registry.register("com.example.test.action")
 class TestAction(Action[JsonObject, ApplicationContext]):
     def on_will_appear(self, event: WillAppearEvent) -> None:
-        self.set_title("ready")
+        completion = self.set_title_async("ready", deadline=monotonic() + 1.0)
+        completion.add_done_callback(observe_display)
 
 
 def test_application(arguments: PluginLaunchArguments) -> None:
@@ -659,10 +704,13 @@ def test_application(arguments: PluginLaunchArguments) -> None:
             },
         )
         harness.wait_for_events(1)
-        harness.assert_command(
-            "setTitle", context="button", payload={"title": "ready", "target": 0}
-        )
+    harness.assert_command(
+        "setTitle", context="button", payload={"title": "ready", "target": 0}
+    )
 ```
+
+Подтверждение события может прийти до отправки заголовка. Проверяем команду
+после выхода из блока `with`, когда обработка очереди отправки завершена.
 
 Вход в контекст запускает приложение, подключает сессию и ожидает registration и
 initial global-settings request. Он не ожидает ответа с настройками или фоновой
@@ -769,9 +817,16 @@ writer ещё не работает, поэтому сервис не долже
 `True`:
 
 ```python
+from time import monotonic
+
+from mirabox_sdk import ApplicationContext, LogMessageCommand
+
+
 def run_session_work(context: ApplicationContext) -> None:
     if context.session_readiness.wait():
-        context.stream_dock.send(LogMessageCommand("session is ready"))
+        context.stream_dock.send(
+            LogMessageCommand("session is ready"), deadline=monotonic() + 1.0
+        )
 ```
 
 Сигнал readiness открывается после подключения транспорта и завершения команд
@@ -789,6 +844,8 @@ def run_session_work(context: ApplicationContext) -> None:
 что и фабрики зависимостей actions и сервисов:
 
 ```python
+from time import monotonic
+
 from mirabox_sdk import ApplicationContext, LogMessageCommand, Plugin, SystemDidWakeUpEvent
 
 
@@ -797,7 +854,9 @@ class MyPlugin(Plugin):
         self.context = context
 
     def on_ready(self) -> None:
-        self.context.stream_dock.send(LogMessageCommand("session is ready"))
+        self.context.stream_dock.send(
+            LogMessageCommand("session is ready"), deadline=monotonic() + 1.0
+        )
 
     def on_system_did_wake_up(self, event: SystemDidWakeUpEvent) -> None:
         refresh_shared_state()
@@ -1011,8 +1070,9 @@ errors с исходной причиной в `__cause__`; owned event при �
 `OutboundCommandReentrancyError`. Синхронная отправка отклоняется до принятия
 команды в очередь или изменения настроек. Правило действует и для поздних
 callbacks и `FakeStreamDockSender`, чтобы тесты выявляли риск блокировки sender.
-Для следующих команд используйте async helpers или
-`sender.send_async(ShowOkCommand(action.context))` и возвращайтесь без ожидания.
+Для следующих команд используйте асинхронные методы действия или
+`sender.send_async()` с конечным дедлайном. Зарегистрируйте обработчик
+завершения и верните управление без ожидания.
 Чтение завершённых результатов и проверки с `timeout=0` остаются доступны.
 До запуска writer методом `run()` оба метода,
 `send()` и `send_async()`, выбрасывают

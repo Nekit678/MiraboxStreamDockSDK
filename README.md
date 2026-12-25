@@ -204,22 +204,33 @@ and return a configured `StreamDockApplication` from the application factory:
 ```python
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
+from time import monotonic
 
 from mirabox_sdk import (
     Action,
     ActionRegistry,
+    CommandFuture,
     JsonObject,
     KeyDownEvent,
     PluginLaunchArguments,
     StreamDockApplication,
     StreamDockSender,
     WillAppearEvent,
+    configure_logging,
     create_stream_dock_application,
     run_plugin_cli,
 )
 
 ACTION_UUID = "com.example.counter.increment"
+logger = logging.getLogger("mirabox_sdk.examples.counter")
+
+
+def observe_display(completion: CommandFuture) -> None:
+    error = completion.exception(timeout=0)
+    if error is not None:
+        logger.error("Display command failed; exception_type=%s", type(error).__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -232,16 +243,19 @@ registry: ActionRegistry[Dependencies] = ActionRegistry()
 
 @registry.register(ACTION_UUID)
 class CounterAction(Action[JsonObject, Dependencies]):
+    def _count(self) -> int:
+        value = self.settings.get("count", 0)
+        return value if type(value) is int and value >= 0 else 0
+
     def _render(self) -> None:
-        count = self.settings.get("count", 0)
-        self.set_title(str(count if type(count) is int else 0))
+        completion = self.set_title_async(str(self._count()), deadline=monotonic() + 1.0)
+        completion.add_done_callback(observe_display)
 
     def on_will_appear(self, _event: WillAppearEvent) -> None:
         self._render()
 
     def on_key_down(self, _event: KeyDownEvent) -> None:
-        count = self.settings.get("count", 0)
-        self.set_settings({"count": (count if type(count) is int else 0) + 1})
+        self.set_settings({"count": self._count() + 1}, deadline=monotonic() + 1.0)
         self._render()
 
 
@@ -254,8 +268,22 @@ def build_application(arguments: PluginLaunchArguments) -> StreamDockApplication
 
 
 if __name__ == "__main__":
-    raise SystemExit(run_plugin_cli(build_application))
+    configure_logging()
+    try:
+        raise SystemExit(run_plugin_cli(build_application))
+    finally:
+        configure_logging(enabled=False)
 ```
+
+Each command gets its own absolute deadline, one second from the current
+`monotonic()` reading. The key handler waits for `set_settings()` so the next
+press sees the committed count. If the write fails, the count stays unchanged
+and the handler skips the title update.
+
+`set_title_async()` returns a `CommandFuture` without waiting for transport.
+Queue rejection raises immediately. For accepted commands, `observe_display`
+checks the completed result and logs only the error type. It can run on a
+different thread, so it never waits or touches action state.
 
 The exact same action UUID must appear in the plugin's `manifest.json`. Stream
 Dock creates and removes action contexts through `willAppear` and
@@ -346,6 +374,9 @@ callback works on an isolated draft; an exception or invalid JSON result rolls
 back the complete update:
 
 ```python
+from time import monotonic
+
+
 def append_items(settings: JsonObject) -> None:
     items = settings.get("items")
     if not isinstance(items, list):
@@ -353,7 +384,7 @@ def append_items(settings: JsonObject) -> None:
     items.extend(values)
 
 
-application.global_settings.update(append_items)
+application.global_settings.update(append_items, deadline=monotonic() + 1.0)
 ```
 
 After the callback succeeds, the transaction validates the complete draft and
@@ -376,6 +407,7 @@ latest committed state.
 
 ```python
 import logging
+from time import monotonic
 
 from mirabox_sdk import CommandFuture
 
@@ -388,7 +420,7 @@ def observe_command(completion: CommandFuture) -> None:
         logger.error("Outbound command failed; exception_type=%s", type(error).__name__)
 
 
-completion = application.global_settings.update_async(append_items)
+completion = application.global_settings.update_async(append_items, deadline=monotonic() + 1.0)
 completion.add_done_callback(observe_command)
 ```
 
@@ -614,10 +646,14 @@ coalescing and overflow behavior.
 Pass the same launch arguments and factories used by your application:
 
 ```python
+import logging
+from time import monotonic
+
 from mirabox_sdk import (
     Action,
     ActionRegistry,
     ApplicationContext,
+    CommandFuture,
     JsonObject,
     PluginLaunchArguments,
     WillAppearEvent,
@@ -625,12 +661,20 @@ from mirabox_sdk import (
 from mirabox_sdk.testing import StreamDockHarness
 
 registry = ActionRegistry[ApplicationContext]()
+logger = logging.getLogger(__name__)
+
+
+def observe_display(completion: CommandFuture) -> None:
+    error = completion.exception(timeout=0)
+    if error is not None:
+        logger.error("Display command failed; exception_type=%s", type(error).__name__)
 
 
 @registry.register("com.example.test.action")
 class TestAction(Action[JsonObject, ApplicationContext]):
     def on_will_appear(self, event: WillAppearEvent) -> None:
-        self.set_title("ready")
+        completion = self.set_title_async("ready", deadline=monotonic() + 1.0)
+        completion.add_done_callback(observe_display)
 
 
 def test_application(arguments: PluginLaunchArguments) -> None:
@@ -653,10 +697,13 @@ def test_application(arguments: PluginLaunchArguments) -> None:
             },
         )
         harness.wait_for_events(1)
-        harness.assert_command(
-            "setTitle", context="button", payload={"title": "ready", "target": 0}
-        )
+    harness.assert_command(
+        "setTitle", context="button", payload={"title": "ready", "target": 0}
+    )
 ```
+
+An event can be acknowledged before its title is sent. Check the command after
+leaving the `with` block so the writer has time to drain its queue.
 
 Context entry starts the application, connects, and waits for registration and
 the initial global-settings request. It does not wait for a settings response or
@@ -762,9 +809,16 @@ that needs Stream Dock I/O should start its own worker, have that worker wait on
 `context.session_readiness`, and send only when `wait()` returns `True`:
 
 ```python
+from time import monotonic
+
+from mirabox_sdk import ApplicationContext, LogMessageCommand
+
+
 def run_session_work(context: ApplicationContext) -> None:
     if context.session_readiness.wait():
-        context.stream_dock.send(LogMessageCommand("session is ready"))
+        context.stream_dock.send(
+            LogMessageCommand("session is ready"), deadline=monotonic() + 1.0
+        )
 ```
 
 The readiness signal opens after the transport connects and the registration
@@ -782,6 +836,8 @@ active actions. Pass `plugin_factory=MyPlugin` to
 as action-dependency and service factories:
 
 ```python
+from time import monotonic
+
 from mirabox_sdk import ApplicationContext, LogMessageCommand, Plugin, SystemDidWakeUpEvent
 
 
@@ -790,7 +846,9 @@ class MyPlugin(Plugin):
         self.context = context
 
     def on_ready(self) -> None:
-        self.context.stream_dock.send(LogMessageCommand("session is ready"))
+        self.context.stream_dock.send(
+            LogMessageCommand("session is ready"), deadline=monotonic() + 1.0
+        )
 
     def on_system_did_wake_up(self, event: SystemDidWakeUpEvent) -> None:
         refresh_shared_state()
@@ -996,9 +1054,10 @@ sends (including `Action.show_ok()` and synchronous settings writes) and waits
 for unfinished commands inside a completion callback raise
 `OutboundCommandReentrancyError`. Synchronous sends are rejected before queue
 acceptance or settings mutation. This rule also applies to late callbacks and
-`FakeStreamDockSender`, so tests cannot hide a sender deadlock. Use async helpers
-or `sender.send_async(ShowOkCommand(action.context))` for follow-up commands and
-return without waiting. Completed results and polls with `timeout=0` remain
+`FakeStreamDockSender`, so tests cannot hide a sender deadlock. For follow-up
+commands, use async helpers or `sender.send_async()` with a finite deadline,
+attach a completion observer and return without waiting.
+Completed results and polls with `timeout=0` remain
 available. Before `run()` has
 started the command writer, both `send()` and `send_async()` raise
 `OutboundCommandBusNotReadyError` and do not enqueue a command. For

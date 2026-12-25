@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import unittest
 from pathlib import Path
+from time import monotonic
 from unittest.mock import Mock, patch
 
 from counter_plugin import bootstrap
@@ -16,9 +17,11 @@ from mirabox_sdk import (
     Action,
     ActionRegistry,
     ApplicationContext,
+    CommandFuture,
     DidReceiveGlobalSettingsEvent,
     JsonObject,
     LogMessageCommand,
+    OutboundCommandDeadlineExceededError,
     Plugin,
     PluginLaunchArguments,
     PropertyInspectorMessage,
@@ -111,6 +114,37 @@ class _CounterService:
 
 
 class CounterActionTests(unittest.TestCase):
+    def test_title_completion_is_observed_after_the_key_callback_returns(self) -> None:
+        sender = Mock(spec=FakeStreamDockSender)
+        pending = CommandFuture()
+        sender.send_async.return_value = pending
+        action = CounterAction(ACTION_UUID, "button", {}, ActionDependencies(sender))
+
+        start = monotonic()
+        action.on_key_down(Mock())
+
+        self.assertEqual(action.settings, {"count": 1})
+        sender.send.assert_called_once()
+        sender.send_async.assert_called_once()
+        for call in (sender.send.call_args, sender.send_async.call_args):
+            self.assertGreater(call.kwargs["deadline"], start)
+            self.assertLessEqual(call.kwargs["deadline"], monotonic() + 1.0)
+        with self.assertLogs("mirabox_sdk.examples.counter", level="ERROR") as records:
+            self.assertTrue(pending.cancel())
+        self.assertIn("exception_type=OutboundCommandCancelledError", records.output[0])
+        self.assertNotIn("cancelled before transport send", records.output[0])
+        self.assertEqual(action.settings, {"count": 1})
+
+    def test_failed_write_preserves_count_and_skips_title(self) -> None:
+        sender = Mock(spec=FakeStreamDockSender)
+        sender.send.side_effect = OutboundCommandDeadlineExceededError()
+        action = CounterAction(ACTION_UUID, "button", {"count": 2}, ActionDependencies(sender))
+
+        with self.assertRaises(OutboundCommandDeadlineExceededError):
+            action.on_key_down(Mock())
+        self.assertEqual(action.settings, {"count": 2})
+        sender.send_async.assert_not_called()
+
     def test_increments_and_resets_persisted_count(self) -> None:
         stream_dock = FakeStreamDockSender()
         action = CounterAction(
@@ -158,8 +192,10 @@ class CounterRuntimeIntegrationTests(unittest.TestCase):
             def on_ready(self) -> None:
                 history.append("plugin.ready")
                 readiness.append(self.context.session_readiness.ready)
-                self.context.stream_dock.send(LogMessageCommand("session ready"))
-                self.context.global_settings.set({"ready": True})
+                self.context.stream_dock.send(
+                    LogMessageCommand("session ready"), deadline=monotonic() + 1.0
+                )
+                self.context.global_settings.set({"ready": True}, deadline=monotonic() + 1.0)
 
             def on_did_receive_global_settings(self, event: DidReceiveGlobalSettingsEvent) -> None:
                 history.append("plugin.settings")

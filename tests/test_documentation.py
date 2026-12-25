@@ -7,6 +7,7 @@ import importlib
 import re
 import unittest
 from pathlib import Path
+from unittest.mock import Mock
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCUMENTS = (ROOT / "README.md", ROOT / "README.ru.md", ROOT / "docs" / "PROTOCOL.md")
@@ -55,6 +56,37 @@ class DocumentationTests(unittest.TestCase):
                             self.assertIn(imported_name.name, module.__all__)
                             self.assertIsNotNone(getattr(module, imported_name.name))
 
+    def test_quick_start_persists_each_press_before_rendering(self) -> None:
+        from mirabox_sdk.testing import FakeStreamDockSender
+
+        document = ROOT / "README.md"
+        example = next(block for block in _python_blocks(document) if "run_plugin_cli" in block)
+        namespace: dict[str, object] = {"__name__": __name__}
+        exec(compile(example, str(document), "exec"), namespace)
+        transport = FakeStreamDockSender()
+        sender = Mock(wraps=transport)
+        action = namespace["CounterAction"](
+            namespace["ACTION_UUID"], "button", {}, namespace["Dependencies"](sender)
+        )
+        action.on_will_appear(Mock())
+        action.on_key_down(Mock())
+        action.on_key_down(Mock())
+
+        self.assertEqual(sender.send.call_count, 2)
+        self.assertEqual(sender.send_async.call_count, 3)
+        for call in sender.method_calls:
+            self.assertIsNotNone(call.kwargs.get("deadline"))
+        self.assertEqual(
+            [message["payload"] for message in transport.messages],
+            [
+                {"title": "0", "target": 0},
+                {"count": 1},
+                {"title": "1", "target": 0},
+                {"count": 2},
+                {"title": "2", "target": 0},
+            ],
+        )
+
     def test_readme_testing_example_runs_with_the_public_harness(self) -> None:
         from tests.test_testing import _launch_arguments
 
@@ -80,7 +112,10 @@ class DocumentationTests(unittest.TestCase):
         for document in DOCUMENTS[:2]:
             with self.subTest(document=document.name):
                 contents = document.read_text(encoding="utf-8")
-                self.assertIn("application.global_settings.update(append_items)", contents)
+                self.assertIn(
+                    "application.global_settings.update(append_items, deadline=monotonic() + 1.0)",
+                    contents,
+                )
                 self.assertIn("application.global_settings.snapshot()", contents)
                 self.assertNotIn("runtime.update_global_settings", contents)
                 self.assertNotIn("runtime.global_settings", contents)
