@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 import ast
+import base64
 import importlib
 import re
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import Mock
 
 ROOT = Path(__file__).resolve().parents[1]
-DOCUMENTS = (ROOT / "README.md", ROOT / "README.ru.md", ROOT / "docs" / "PROTOCOL.md")
+READMES = (ROOT / "README.md", ROOT / "README.ru.md")
+REFERENCES = (ROOT / "docs" / "REFERENCE.md", ROOT / "docs" / "REFERENCE.ru.md")
+DOCUMENTS = (*READMES, *REFERENCES, ROOT / "docs" / "PROTOCOL.md")
 _PYTHON_BLOCK = re.compile(r"^```python\n(.*?)^```$", re.MULTILINE | re.DOTALL)
 _REMOVED_PUBLIC_NAMES = (
     "StreamDockPlugin",
@@ -22,6 +26,16 @@ _REMOVED_PUBLIC_NAMES = (
 
 def _python_blocks(document: Path) -> tuple[str, ...]:
     return tuple(_PYTHON_BLOCK.findall(document.read_text(encoding="utf-8")))
+
+
+def _run_example(
+    document: Path, marker: str, namespace: dict[str, object] | None = None
+) -> dict[str, object]:
+    example = next(block for block in _python_blocks(document) if marker in block)
+    if namespace is None:
+        namespace = {"__name__": __name__}
+    exec(compile(example, str(document), "exec"), namespace)
+    return namespace
 
 
 class DocumentationTests(unittest.TestCase):
@@ -59,10 +73,7 @@ class DocumentationTests(unittest.TestCase):
     def test_quick_start_persists_each_press_before_rendering(self) -> None:
         from mirabox_sdk.testing import FakeStreamDockSender
 
-        document = ROOT / "README.md"
-        example = next(block for block in _python_blocks(document) if "run_plugin_cli" in block)
-        namespace: dict[str, object] = {"__name__": __name__}
-        exec(compile(example, str(document), "exec"), namespace)
+        namespace = _run_example(READMES[0], "run_plugin_cli")
         transport = FakeStreamDockSender()
         sender = Mock(wraps=transport)
         action = namespace["CounterAction"](
@@ -87,29 +98,69 @@ class DocumentationTests(unittest.TestCase):
             ],
         )
 
-    def test_readme_testing_example_runs_with_the_public_harness(self) -> None:
-        from tests.test_testing import _launch_arguments
+    def test_typed_action_example_runs_both_codec_cases(self) -> None:
+        namespace = _run_example(REFERENCES[0], "class CounterTests")
+        for method in ("test_increment", "test_invalid_count"):
+            with self.subTest(method=method):
+                namespace["CounterTests"](method).debug()
 
-        document = ROOT / "README.md"
-        example = next(block for block in _python_blocks(document) if "StreamDockHarness" in block)
-        namespace: dict[str, object] = {"__name__": __name__}
-        exec(compile(example, str(document), "exec"), namespace)
-        namespace["test_application"](_launch_arguments())
+    def test_image_recipe_sends_png_and_restores_manifest_image(self) -> None:
+        from mirabox_sdk.testing import FakeStreamDockSender
 
-    def test_readmes_share_the_same_python_api_examples(self) -> None:
+        encoded = (
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk"
+            "+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        )
+        with TemporaryDirectory() as directory:
+            module = Path(directory) / "plugin.py"
+            module.with_name("ready.png").write_bytes(base64.b64decode(encoded))
+            quick_start = _run_example(READMES[0], "run_plugin_cli")
+            quick_start["__file__"] = str(module)
+            _run_example(REFERENCES[0], "class IconAction", quick_start)
+
+        sender = FakeStreamDockSender()
+        action = quick_start["registry"].create(
+            "com.example.counter.icon", "button", {}, quick_start["Dependencies"](sender)
+        )
+        action.on_will_appear(Mock())
+        action.on_key_down(Mock())
+        self.assertEqual([message["event"] for message in sender.messages], ["setImage"] * 2)
         self.assertEqual(
-            tuple(
-                ast.dump(ast.parse(block), include_attributes=False)
-                for block in _python_blocks(ROOT / "README.md")
-            ),
-            tuple(
-                ast.dump(ast.parse(block), include_attributes=False)
-                for block in _python_blocks(ROOT / "README.ru.md")
-            ),
+            [message["payload"] for message in sender.messages],
+            [
+                {"image": "data:image/png;base64," + encoded, "target": 0, "state": 0},
+                {"image": "", "target": 0, "state": 0},
+            ],
         )
 
-    def test_readmes_use_the_canonical_global_settings_facade(self) -> None:
-        for document in DOCUMENTS[:2]:
+    def test_queue_recipe_configures_the_quick_start_application(self) -> None:
+        from tests.test_testing import _launch_arguments
+
+        namespace = _run_example(READMES[0], "run_plugin_cli")
+        _run_example(REFERENCES[0], "limits = StreamDockQueueConfig", namespace)
+        application = namespace["build_application"](_launch_arguments())
+        self.addCleanup(application.stop)
+        boundary = application.metrics().boundary
+        self.assertEqual(boundary.inbound_events.queue_limit, 512)
+        self.assertEqual(boundary.outbound_commands.queue_limit, 64)
+        self.assertEqual(boundary.raw_outbound.byte_limit, 8 * 1024 * 1024)
+
+    def test_reference_example_runs_with_the_public_harness(self) -> None:
+        from tests.test_testing import _launch_arguments
+
+        namespace = _run_example(REFERENCES[0], "StreamDockHarness")
+        namespace["test_application"](_launch_arguments())
+
+    def test_translations_share_the_same_python_api_examples(self) -> None:
+        for english, russian in (READMES, REFERENCES):
+            with self.subTest(document=english.name):
+                self.assertEqual(
+                    [ast.dump(ast.parse(block)) for block in _python_blocks(english)],
+                    [ast.dump(ast.parse(block)) for block in _python_blocks(russian)],
+                )
+
+    def test_references_use_the_canonical_global_settings_facade(self) -> None:
+        for document in REFERENCES:
             with self.subTest(document=document.name):
                 contents = document.read_text(encoding="utf-8")
                 self.assertIn(

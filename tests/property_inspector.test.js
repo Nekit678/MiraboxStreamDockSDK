@@ -670,7 +670,7 @@ test("registration failure rejects queued messages and prevents connected", () =
   assert.deepEqual(plain(errors.find(({ message }) => message.event === "sendToPlugin").message.payload), { value: 1 });
 });
 
-for (const document of ["README.md", "README.ru.md"]) {
+for (const document of ["docs/REFERENCE.md", "docs/REFERENCE.ru.md"]) {
   test(`${document} startup script runs before the host callback without losing operations`, () => {
     const { client, connect, context } = createInspector();
     const script = [...read(document).matchAll(/^```javascript\n([\s\S]*?)^```/gm)]

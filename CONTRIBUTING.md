@@ -42,8 +42,9 @@ Linux and WSL.
 - Preserve unknown protocol events and fields where that improves forward
   compatibility without weakening validation for known messages.
 - Add a regression test for bug fixes and observable behavior changes.
-- Update `README.md`, `README.ru.md`, `docs/PROTOCOL.md`, and `CHANGELOG.md` when
-  their documented behavior changes.
+- Keep the quick starts in `README.md` and `README.ru.md` and the SDK references
+  in `docs/REFERENCE.md` and `docs/REFERENCE.ru.md` in sync. Update
+  `docs/PROTOCOL.md` and `CHANGELOG.md` when their documented behavior changes.
 - Do not commit build output, virtual environments, debug logs, or a copied
   plugin executable.
 

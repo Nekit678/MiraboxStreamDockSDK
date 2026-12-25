@@ -182,7 +182,7 @@ wire assertions using the production pipeline. Its context manager waits for
 readiness and shuts down the application; `FakeStreamDockSender` supports
 isolated action tests. The harness accepts the production
 `inbound_overflow_policy`, `coalesce_dial_rotations` and `coalesce_commands`
-options with the same defaults. See [Testing plugins](../README.md#testing-plugins).
+options with the same defaults. See [Testing plugins](REFERENCE.md#testing-plugins).
 Transport and scheduler injection are private SDK implementation details.
 
 An unknown event is preserved as `UnknownStreamDockEvent` by default and
@@ -321,8 +321,8 @@ future for eventual failures and keep completion observers short. Preparation
 and queue-acceptance failures propagate immediately. FIFO orders submissions;
 a success-dependent continuation must check the first future and submit the
 follow-up asynchronously. Callback/barrier completion does not wait for its
-async commands. See the README's `ResponsiveAction` recipe and the generated
-plugin for finite deadlines and error observers.
+async commands. See the [`ResponsiveAction` recipe](REFERENCE.md#outbound-command-bus)
+and the generated plugin for finite deadlines and error observers.
 
 `send()` supports overlapping calls from action callbacks and application
 services after the outbound writer starts. Before the writer starts, both
