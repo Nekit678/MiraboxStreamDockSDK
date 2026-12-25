@@ -9,6 +9,7 @@
 - [Typed settings](#typed-settings)
 - [Global settings](#global-settings)
 - [Property Inspector client](#property-inspector-client)
+- [Updating nested settings](#updating-nested-settings)
 - [Testing plugins](#testing-plugins)
   - [Testing typed actions](#testing-typed-actions)
   - [Testing the application](#testing-the-application)
@@ -339,6 +340,78 @@ Unknown manifest fields are accepted. Validation does not run the executable,
 check image dimensions, fetch remote resources, resolve dynamic JavaScript
 imports or prove compatibility with Stream Dock. Validate after packaging:
 the Counter source bundle intentionally lacks `CounterPlugin.exe`.
+
+## Updating nested settings
+
+Change a counter's text color from blue to red. Each example starts with the
+same JSON. The action and Property Inspector work with settings for one button.
+The global settings example uses a separate copy of the same data for the
+whole plugin.
+
+```json
+{"count": 7, "style": {"color": "blue", "size": 18}}
+```
+
+| Method | Input | Local result after a successful send |
+|---|---|---|
+| `Action.set_settings()` — full replacement | `{"style": {"color": "red"}}` | `{"style": {"color": "red"}}` |
+| `global_settings.update()` — transaction | A function that changes only `draft["style"]["color"]` | `{"count": 7, "style": {"color": "red", "size": 18}}` |
+| `PropertyInspector.updateSettings()` — shallow merge | `{"style": {"color": "red"}}` | `{"count": 7, "style": {"color": "red"}}` |
+
+To keep both `count` and `style.size`, edit only the color. For global settings,
+the SDK supplies an isolated draft. Assigning `draft["style"] = {"color": "red"}`
+would drop `size` here too.
+
+```python
+from copy import deepcopy
+from time import monotonic
+
+from mirabox_sdk import JsonObject
+
+
+def set_red(draft: JsonObject) -> None:
+    style = draft.get("style")
+    if not isinstance(style, dict):
+        raise ValueError("style must be an object")
+    style["color"] = "red"
+
+
+application.global_settings.update(set_red, deadline=monotonic() + 1.0)
+```
+
+For an action using `JsonObject`, make a full copy yourself. A shallow copy
+would still share the original `style` object.
+
+```python
+updated = deepcopy(action.settings)
+set_red(updated)
+action.set_settings(updated, deadline=monotonic() + 1.0)
+```
+
+The Property Inspector client merges only top-level fields. When the user
+selects red, copy the fields of `style` before overriding the color. Use
+`client` from the [connection example](#property-inspector-client) while
+the connection is open.
+
+```javascript
+client.updateSettings({ style: { ...client.settings.style, color: "red" } });
+```
+
+**What happens if the write fails**
+
+- **Action.** If the codec or send fails, `action.settings` keeps the original
+  blue color. The SDK cannot undo changes made directly to `action.settings`
+  before the call.
+- **Global settings.** If the callback raises, JSON validation fails, or the send
+  fails, the SDK discards the entire draft. `snapshot()` still returns the
+  original data.
+- **Property Inspector.** An immediate rejection throws and leaves the color
+  blue. A return value of `false` means the message was queued and the local
+  color is already red. A later `sendError` leaves it red. While connected,
+  call `client.getSettings()` and wait for `didReceiveSettings` to refresh
+  the local copy from the host.
+
+In all three cases, a successful send does not confirm that the host saved the settings.
 
 ## Testing plugins
 
