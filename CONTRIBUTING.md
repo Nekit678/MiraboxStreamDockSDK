@@ -72,6 +72,8 @@ node --test tests/property_inspector.test.js
 python -m unittest discover -s tests -v
 PYTHONPATH=examples/counter_plugin/src \
   python -m unittest discover -s examples/counter_plugin/tests -v
+PYTHONPATH=examples/background_service/src \
+  python -m unittest discover -s examples/background_service/tests -v
 PYTHONPATH=examples/batched_settings/src \
   python -m unittest discover -s examples/batched_settings/tests -v
 python -m compileall -q src tests scripts examples
@@ -84,8 +86,10 @@ python scripts/verify_wheel_typing.py dist
 python -m twine check dist/*
 ```
 
-The Windows CI jobs exercise platform-specific path and packaging assumptions;
-the tests themselves do not require a running Stream Dock instance.
+Windows CI builds and validates Counter, Heartbeat, Batched Settings and a
+generated plugin. The tests run without Stream Dock. The full
+[performance matrix](README.md#development) includes both scheduler delays,
+mixed load, command latency, settings copies and a two-minute soak per scheduler.
 
 `verify_wheel_typing.py` installs the wheel and pinned mypy in a temporary
 environment outside the checkout, so it needs package-index access. Its

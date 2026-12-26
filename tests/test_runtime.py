@@ -823,6 +823,34 @@ class PluginCliTests(unittest.TestCase):
         self.assertEqual(caught.exception.path, ("info",))
         self.assertIn("invalid JSON", caught.exception.reason)
 
+    def test_invalid_info_limits_return_launch_error_without_starting(self) -> None:
+        args = ["-port", "12345", "-pluginUUID", "plugin", "-registerEvent", "registerPlugin"]
+        for info in (
+            "[" * 20000 + "]" * 20000,
+            "9" * 5000,
+            REGISTRATION_INFO_JSON.replace(
+                '"devicePixelRatio":1', '"devicePixelRatio":' + "9" * 400
+            ),
+        ):
+            with self.subTest(length=len(info)), self.assertLogs("mirabox_sdk.cli", level="ERROR"):
+                factory = Mock()
+                self.assertEqual(run_plugin_cli(factory, [*args, "-info", info]), 2)
+                factory.assert_not_called()
+
+    def test_default_lifecycle_logs_omit_exception_text(self) -> None:
+        args = ["-port", "12345", "-pluginUUID", "plugin", "-registerEvent", "registerPlugin"]
+        for stage in ("build", "run", "stop"):
+            factory = Mock()
+            failing = factory if stage == "build" else getattr(factory.return_value, stage)
+            failing.side_effect = RuntimeError("private lifecycle data")
+            with self.subTest(stage=stage):
+                with self.assertLogs("mirabox_sdk.cli", level="ERROR") as records:
+                    self.assertEqual(
+                        run_plugin_cli(factory, [*args, "-info", REGISTRATION_INFO_JSON]), 1
+                    )
+                self.assertNotIn("private lifecycle data", str(records.output))
+                self.assertIn("RuntimeError", str(records.output))
+
     def test_runs_and_stops_built_application(self) -> None:
         application = Mock()
         factory = Mock(return_value=application)

@@ -200,7 +200,10 @@ def _require_positive_number(data: JsonObject, key: str) -> float:
     value = data[key]
     if not isinstance(value, (int, float)) or isinstance(value, bool):
         _invalid_info((key,), "expected number")
-    number = float(value)
+    try:
+        number = float(value)
+    except OverflowError as exc:
+        raise InvalidRegistrationInfoError("number out of range", path=(key,)) from exc
     if number <= 0:
         _invalid_info((key,), "expected positive number")
     return number

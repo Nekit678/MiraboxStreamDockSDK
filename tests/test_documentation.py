@@ -39,6 +39,51 @@ def _run_example(
 
 
 class DocumentationTests(unittest.TestCase):
+    def test_migration_examples_match_and_replay_the_new_application(self) -> None:
+        from tests.test_testing import _launch_arguments
+
+        blocks = _python_blocks(ROOT / "docs" / "MIGRATION_0.5.0.md")
+        before, after, replay = blocks
+        self.assertEqual(blocks, _python_blocks(ROOT / "docs" / "MIGRATION_0.5.0.ru.md"))
+        compile(before, "migration-0.4.0", "exec")
+        namespace = {"__name__": __name__}
+        exec(after, namespace)
+        exec(replay, namespace)
+        application = namespace["build"](_launch_arguments())
+        application.stop()
+        namespace["check_plugin"](_launch_arguments())
+
+    def test_reference_global_updates_and_wake_callback(self) -> None:
+        from mirabox_sdk import ActionRegistry, ApplicationContext
+        from mirabox_sdk.testing import StreamDockHarness
+        from tests.test_testing import _launch_arguments
+
+        namespace = _run_example(REFERENCES[0], "class MyPlugin")
+        with StreamDockHarness(
+            _launch_arguments(),
+            action_factory=ActionRegistry[ApplicationContext](),
+            action_dependencies_factory=lambda ctx: ctx,
+            plugin_factory=namespace["MyPlugin"],
+        ) as host:
+            host.send_event("didReceiveGlobalSettings", payload={"settings": {"items": []}})
+            host.send_event("systemDidWakeUp")
+            host.wait_for_events(2)
+            host.assert_command("logMessage", payload={"message": "system resumed"})
+            namespace["application"] = host.application
+            _run_example(REFERENCES[0], "def append_items", namespace)
+            _run_example(REFERENCES[0], "global_settings.update_async", namespace)
+            namespace["completion"].result(timeout=1)
+            self.assertEqual(
+                host.application.global_settings.snapshot()["items"],
+                ["first", "second", "first", "second"],
+            )
+
+    def test_pypi_readme_links_have_absolute_urls_or_local_anchors(self) -> None:
+        contents = READMES[0].read_text(encoding="utf-8")
+        for url in re.findall(r'(?:\]\(|(?:href|src)=")([^")]+)', contents):
+            with self.subTest(url=url):
+                self.assertTrue(url.startswith(("https://", "#")))
+
     def test_protocol_application_example_runs_without_connecting(self) -> None:
         protocol_map = ROOT / "docs" / "PROTOCOL.md"
         application_example = _python_blocks(protocol_map)[0]

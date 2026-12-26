@@ -43,7 +43,9 @@ class JsonCodec(Protocol[DecodedT]):
         ...
 
 
-@dataclass(frozen=True, slots=True)
+# With slots=True, assigning __orig_class__ to a frozen generic raises
+# TypeError when constructing FunctionalJsonCodec[T] on Python 3.12.2.
+@dataclass(frozen=True)
 class FunctionalJsonCodec(Generic[DecodedT]):
     """Adapt decoder and encoder callables to the :class:`JsonCodec` protocol.
 

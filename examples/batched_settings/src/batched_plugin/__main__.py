@@ -11,7 +11,7 @@ from mirabox_sdk import configure_logging, run_plugin_cli
 
 def main(argv: list[str] | None = None) -> int:
     log_file = None
-    if sys.stderr is None:
+    if getattr(sys, "frozen", False) or sys.stderr is None:
         log_file = Path.home() / ".mirabox" / PLUGIN_UUID / "plugin.log"
     configure_logging(log_file=log_file)
     try:

@@ -59,6 +59,14 @@ WHEEL_FORBIDDEN_SUFFIXES = {
 }
 WHEEL_FORBIDDEN_PREFIXES = {"mirabox_sdk/_next/"}
 SDIST_REQUIRED_SUFFIXES = {
+    ".github/workflows/ci.yml",
+    ".github/workflows/release.yml",
+    "docs/MIGRATION_0.5.0.md",
+    "docs/MIGRATION_0.5.0.ru.md",
+    "docs/REFERENCE.md",
+    "docs/REFERENCE.ru.md",
+    "examples/counter_plugin/build.spec",
+    "examples/counter_plugin/com.example.counter.sdPlugin/property-inspector/mirabox-sdk.js",
     "examples/background_service/README.md",
     "examples/background_service/build.spec",
     "examples/background_service/com.example.heartbeat.sdPlugin/manifest.json",
@@ -108,6 +116,8 @@ SDIST_REQUIRED_SUFFIXES = {
 }
 SDIST_REQUIRED_SUFFIXES.update(f"src/{path}" for path in WHEEL_REQUIRED_SUFFIXES)
 SDIST_FORBIDDEN_SUFFIXES = {
+    "docs/SDK_API_REVIEW.ru.md",
+    "docs/RELEASE_READINESS_0.5.0.ru.md",
     "examples/counter_plugin/src/counter_plugin/plugin.py",
     "src/mirabox_sdk/connection.py",
     "src/mirabox_sdk/inbound.py",

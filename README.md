@@ -53,6 +53,7 @@ behavior is verified.
 
 ## Documentation
 
+- [Migrate from 0.4.0 to 0.5.0](https://github.com/Nekit678/MiraboxStreamDockSDK/blob/main/docs/MIGRATION_0.5.0.md)
 - [Install the SDK](#installation) and [build your first plugin](#new-plugin-to-a-validated-bundle).
 - [Quick start](#quick-start) · [Counter action](#a-counter-action) · [Sync and async methods](#sync-and-async-methods)
 - [SDK reference](https://github.com/Nekit678/MiraboxStreamDockSDK/blob/main/docs/REFERENCE.md) · [Protocol map](https://github.com/Nekit678/MiraboxStreamDockSDK/blob/main/docs/PROTOCOL.md)
@@ -122,9 +123,10 @@ Copy the validated `com.example.hello.sdPlugin` directory into
 **Examples → Hello**. The validator checks files and registry UUIDs.
 It requires the executable in the bundle and does not run it.
 
-On startup the generated plugin enables `INFO` logging to stderr. Without a
-console, `Plugin.exe` writes to `%USERPROFILE%\.mirabox\com.example.hello\plugin.log`
-with rotation. The plugin logger shares the SDK queue under `mirabox_sdk.plugins`.
+When run from source, the generated plugin logs at `INFO` to stderr if available.
+The packaged `Plugin.exe` always writes to the rotating log at
+`%USERPROFILE%\.mirabox\com.example.hello\plugin.log`, even when the host redirects
+stderr. The plugin logger shares the SDK queue under `mirabox_sdk.plugins`.
 In `bootstrap.py`, `error_observer=observe_error` reports protocol and callback
 errors, while `observe_command` reports asynchronous display failures.
 
@@ -271,7 +273,7 @@ than an isolated code fragment. It includes:
 Build its executable on Windows:
 
 ```powershell
-python -m pip install pyinstaller
+python -m pip install "pyinstaller>=6,<7"
 python -m PyInstaller --clean --noconfirm examples/counter_plugin/build.spec
 Copy-Item dist\CounterPlugin.exe `
   examples\counter_plugin\com.example.counter.sdPlugin\
@@ -431,7 +433,7 @@ budgets cap regression without requiring a speedup:
 
 Both scripts report comparisons in JSON and return a failure with `--check`
 when a budget is exceeded. Delayed independent-context budgets remain unchanged.
-The [accounting comparison](docs/benchmarks/runtime_scheduler_accounting.json)
+The [accounting comparison](https://github.com/Nekit678/MiraboxStreamDockSDK/blob/main/docs/benchmarks/runtime_scheduler_accounting.json)
 records local before/after measurements used to set these bounds with runner headroom.
 
 Memory runs keep the runtime alive between batches without retaining
@@ -444,14 +446,14 @@ budgets and workload invariants are enforced.
 These synthetic measurements do not establish device throughput or rule out
 longer-term memory leaks. Increase `--soak-seconds` for longer local runs.
 
-The [PERF-04 baseline](docs/benchmarks/command_latency_baseline.json) records
+The [PERF-04 baseline](https://github.com/Nekit678/MiraboxStreamDockSDK/blob/main/docs/benchmarks/command_latency_baseline.json) records
 slow-sender command p95/p99, occupied workers, input latency and settings snapshot
 latency before and after async persistence. These are small synthetic samples
 through real queues, the event pump, scheduler and writer, with a controlled
 sender; they exclude device I/O and incoming JSON decoding. The benchmark
 measures blocking without imposing a machine-dependent timing gate.
 
-The [PERF-05 baseline](docs/benchmarks/settings_copies_baseline.json) records
+The [PERF-05 baseline](https://github.com/Nekit678/MiraboxStreamDockSDK/blob/main/docs/benchmarks/settings_copies_baseline.json) records
 settings latency, per-call retained/peak memory and profiled clone counts for
 small, wide and nested objects. Global snapshots and replay make one deep copy;
 the default runtime registry reuses the context manager's isolated settings,
@@ -464,8 +466,8 @@ The test suite uses fake connections and protocol messages; it does not require
 a running Stream Dock instance. CI runs the SDK on Linux and Windows across all
 supported Python versions.
 
-Mypy follows imports across SDK sources and both examples. CI also checks the
-generated project's sources and builds/validates both new bundles on Windows. The wheel
+Mypy follows imports across the SDK and all three examples. CI also checks the
+generated project and builds and validates all four bundles on Windows. The wheel
 typing check installs the built package and pinned mypy in a temporary virtual
 environment outside the checkout. It checks consumer fixtures, rejects invalid
 calls, guards against `Any`, and verifies JSON stubs and public runtime type

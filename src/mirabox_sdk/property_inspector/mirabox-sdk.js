@@ -4,6 +4,7 @@
   const MAX_MESSAGE_BYTES = 8 * 1024 * 1024;
   const QUEUE_BYTE_LIMIT = 16 * 1024 * 1024;
   const PENDING_MESSAGE_LIMIT = 1024;
+  const MAX_JSON_DEPTH = 64;
 
   /** Count wire bytes without allocating a second copy of a large message. */
   function utf8Size(text, limit) {
@@ -58,6 +59,20 @@
   /** Return an owned snapshot using the same JSON rules as wire messages. */
   function snapshotObject(value, name) {
     return parseObject(JSON.stringify(value), name);
+  }
+
+  // Match Python's container limit before copying received settings.
+  function validateSettingsValue(value, depth = 0) {
+    if (typeof value === "number" && !Number.isFinite(value)) {
+      throw new TypeError("Settings must contain finite numbers");
+    }
+    if (value === null || typeof value !== "object") return;
+    if (depth >= MAX_JSON_DEPTH) throw new RangeError("Settings nesting limit exceeded");
+    for (const key in value) {
+      if (Object.prototype.hasOwnProperty.call(value, key)) {
+        validateSettingsValue(value[key], depth + 1);
+      }
+    }
   }
 
   /**
@@ -466,17 +481,18 @@
       try {
         this._messageSize(event.data);
         message = parseObject(event.data, "WebSocket message");
+        if (message.event === "didReceiveSettings") {
+          const settings = message.payload?.settings;
+          if (!isObject(settings)) throw new TypeError("settings must be an object");
+          validateSettingsValue(settings);
+          this._settings = snapshotObject(settings, "settings");
+        }
       } catch (error) {
         console.error("Ignoring invalid Stream Dock message", error);
         this._emit("protocolError", { error, data: event.data }, websocket);
         return;
       }
 
-      if (message.event === "didReceiveSettings") {
-        this._settings = isObject(message.payload?.settings)
-          ? snapshotObject(message.payload.settings, "settings")
-          : {};
-      }
       if (typeof message.event === "string") {
         this._emit(message.event, message, websocket);
       }

@@ -34,7 +34,7 @@ jobs:
           node-version: "22"
 
       - name: Verify release version
-        run: python scripts/verify_version.py --tag "${{ github.ref_name }}"
+        run: python scripts/verify_version.py --tag "$GITHUB_REF_NAME"
 
       - name: Run checks
         run: |
@@ -44,6 +44,7 @@ jobs:
           python -m mypy
           python -m unittest discover -s tests -v
           PYTHONPATH=examples/counter_plugin/src python -m unittest discover -s examples/counter_plugin/tests -v
+          PYTHONPATH=examples/background_service/src python -m unittest discover -s examples/background_service/tests -v
           PYTHONPATH=examples/batched_settings/src python -m unittest discover -s examples/batched_settings/tests -v
           python -m compileall -q src tests scripts examples
 
@@ -108,7 +109,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: >-
-          gh release create "${{ github.ref_name }}" dist/*
+          gh release create "$GITHUB_REF_NAME" dist/*
           --verify-tag
-          --title "${{ github.ref_name }}"
+          --title "$GITHUB_REF_NAME"
           --generate-notes

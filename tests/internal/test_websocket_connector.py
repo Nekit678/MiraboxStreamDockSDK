@@ -109,6 +109,9 @@ class _FakeWebSocketApp:
         self.release_sends.set()
         self.loop_finished.set()
 
+    def shutdown(self) -> None:
+        self.abort()
+
     def emit_message(self, message: object) -> None:
         self.on_message(self, message)
 
@@ -269,6 +272,14 @@ class WebSocketClientConnectorTests(unittest.TestCase):
         self.addCleanup(sender_socket.close)
         self.addCleanup(peer_socket.close)
         sender_socket.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)
+        # Windows socketpair uses TCP. Fill both buffers before measuring the
+        # deadline so that the unread peer cannot absorb the entire frame.
+        peer_socket.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+        sender_socket.settimeout(0.05)
+        with self.assertRaises(TimeoutError):
+            for _ in range(64):
+                sender_socket.sendall(b"x" * 65536)
+        sender_socket.setblocking(True)
         ws = websocket.WebSocket(enable_multithread=True)
         ws.sock = sender_socket
         ws.connected = True
@@ -463,6 +474,53 @@ class WebSocketClientConnectorTests(unittest.TestCase):
         metrics = harness.connector.metrics()
         self.assertEqual(metrics.outbound_send_failures, 1)
         self.assertEqual(metrics.outbound_frames_sent, 1)
+
+    def test_peer_close_frame_in_error_callback_preserves_disconnect(self) -> None:
+        for data, code, reason in (
+            (b"\x03\xe8done", 1000, "done"),
+            (b"\x03\xf3", 1011, ""),
+            (b"", None, None),
+        ):
+            with self.subTest(code=code):
+                harness = _ConnectorHarness()
+                harness.start()
+                frame = websocket.ABNF.create_frame(data, websocket.ABNF.OPCODE_CLOSE)
+                harness.app.emit_error(frame)
+                harness.app.disconnect(status_code=None, reason=None)
+                disconnected = harness.finish()
+                self.assertEqual((disconnected.status_code, disconnected.reason), (code, reason))
+                metrics = harness.connector.metrics()
+                self.assertEqual(metrics.transport_error_count, 0)
+                self.assertEqual(metrics.disconnect_count, 1)
+                self.assertEqual(metrics.last_close_code, code)
+
+    def test_close_exception_with_peer_metadata_is_followed_by_on_close(self) -> None:
+        harness = _ConnectorHarness()
+        harness.start()
+        error = websocket.WebSocketConnectionClosedException("closed")
+        error.status_code = 1000
+        error.reason = "done"
+        harness.app.emit_error(error)
+        harness.app.disconnect(status_code=1000, reason="done")
+        disconnected = harness.finish()
+        self.assertEqual((disconnected.status_code, disconnected.reason), (1000, "done"))
+        self.assertEqual(harness.connector.metrics().transport_error_count, 0)
+
+    def test_non_close_and_invalid_close_frames_still_report_transport_errors(self) -> None:
+        harness = _ConnectorHarness()
+        harness.start()
+        harness.app.emit_error(websocket.WebSocketConnectionClosedException("connection lost"))
+        self.assertIsInstance(harness.session_events.receive(timeout=1), TransportError)
+        for opcode, data in (
+            (websocket.ABNF.OPCODE_TEXT, b"text"),
+            (websocket.ABNF.OPCODE_CLOSE, b"\x03"),
+            (websocket.ABNF.OPCODE_CLOSE, b"\x03\xe8\xff"),
+        ):
+            harness.app.emit_error(websocket.ABNF.create_frame(data, opcode))
+            self.assertIsInstance(harness.session_events.receive(timeout=1), TransportError)
+        harness.app.disconnect()
+        harness.finish()
+        self.assertEqual(harness.connector.metrics().transport_error_count, 4)
 
     def test_connect_error_and_unexpected_disconnect_are_typed_and_counted(
         self,

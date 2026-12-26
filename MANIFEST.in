@@ -2,8 +2,12 @@ include CHANGELOG.md
 include CONTRIBUTING.md
 include README.ru.md
 include RELEASING.md
-include docs/benchmarks/command_latency_baseline.json
-recursive-include docs *.md *.svg
+include .github/workflows/ci.yml .github/workflows/release.yml
+prune docs
+include docs/PROTOCOL.md docs/REFERENCE.md docs/REFERENCE.ru.md
+include docs/MIGRATION_0.5.0.md docs/MIGRATION_0.5.0.ru.md
+include docs/assets/logo.svg
+include docs/benchmarks/*.json
 recursive-include examples *.html *.js *.json *.md *.py *.spec *.svg
 recursive-include scripts *.py
 recursive-include tests *.py *.js

@@ -49,6 +49,25 @@ class PropertyInspectorResourceTests(unittest.TestCase):
 
             self.assertEqual(target.read_bytes(), property_inspector_client_bytes())
 
+    def test_copy_does_not_follow_client_symlinks(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            destination = Path(temporary_directory) / "pi"
+            destination.mkdir()
+            other = destination.parent / "other.js"
+            target = destination / PROPERTY_INSPECTOR_CLIENT_FILENAME
+            try:
+                target.symlink_to(other)
+            except OSError as exc:
+                self.skipTest(f"Symlinks unavailable: {exc}")
+
+            with self.assertRaises(FileExistsError):
+                copy_property_inspector_client(destination)
+            self.assertFalse(other.exists())
+            other.write_bytes(b"untouched")
+            with self.assertRaises(FileExistsError):
+                copy_property_inspector_client(destination, overwrite=True)
+            self.assertEqual(other.read_bytes(), b"untouched")
+
     def test_cli_reports_copy_failures(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
             destination = Path(temporary_directory)

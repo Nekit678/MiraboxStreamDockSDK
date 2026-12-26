@@ -1,6 +1,6 @@
 # Справочник SDK
 
-[Быстрый старт](../README.ru.md#быстрый-старт) · [Синхронные и асинхронные методы](../README.ru.md#синхронные-и-асинхронные-методы) · [Карта протокола](PROTOCOL.md) · [English](REFERENCE.md)
+[Быстрый старт](../README.ru.md#быстрый-старт) · [Синхронные и асинхронные методы](../README.ru.md#синхронные-и-асинхронные-методы) · [Карта протокола](PROTOCOL.md) · [Переход с 0.4.0](MIGRATION_0.5.0.ru.md) · [English](REFERENCE.md)
 
 - [Карта API](#карта-api)
 - [Регистрация действий](#регистрация-действий)
@@ -54,7 +54,7 @@ namespace, `mirabox_sdk.runtime`; для тестов — `mirabox_sdk.testing`.
 Scheduler выбирается через `RuntimeDispatcherConfig`; адаптеры транспорта,
 scheduler и конкретная реализация runtime остаются внутренними деталями SDK.
 
-В unreleased API удалены экспорты `ActionFactory`, `HandlerSchedulerFactory`,
+В публичный API 0.5.0 не входят экспорты `ActionFactory`, `HandlerSchedulerFactory`,
 `WebSocketConnectorFactory`, `StreamDockRuntime`,
 `StreamDockRuntimeLifecycleError` и параметры приложения `connector_factory` /
 `scheduler_factory`. Тестовые connectors следует заменить на
@@ -146,8 +146,8 @@ Base64 увеличивает размер PNG примерно на треть.
 подходящий `JsonCodec` в `registry.register()`. В [тесте типизированного действия](#тестирование-типизированных-действий)
 показано, как декодировать входные данные и проверить исходящую команду.
 
-Регистрация хранит кодек отдельно для каждой пары UUID и registry и проверяет
-типы настроек и зависимостей, в том числе когда пользовательский конструктор
+Для каждой пары UUID и реестра хранится отдельный кодек. Статический анализатор
+проверяет типы настроек и зависимостей, в том числе когда пользовательский конструктор
 принимает более широкий тип настроек. Декоратор возвращает исходный класс;
 registry создаёт внутренний подкласс с указанным кодеком, сохраняя
 `isinstance(action, YourAction)`, пользовательские конструкторы и classmethod-декодеры.
@@ -164,6 +164,10 @@ typed actions перенесите присваивание кодека в вы
 
 ## Глобальные настройки
 
+В примерах ниже `application` уже подключено, а глобальные настройки
+загружены и содержат список `items`. Для асинхронного варианта используйте
+ту же функцию `append_items`.
+
 `application.global_settings` — один runtime-owned фасад, общий для
 application и context-aware фабрик зависимостей actions и services.
 Используйте `update()`, когда несколько изменений в памяти образуют одну
@@ -172,6 +176,10 @@ application и context-aware фабрик зависимостей actions и se
 
 ```python
 from time import monotonic
+
+from mirabox_sdk import JsonObject
+
+values = ["first", "second"]
 
 
 def append_items(settings: JsonObject) -> None:
@@ -308,6 +316,10 @@ Flush и close освобождают бюджет локальной очере
 меняют настройки, очередь или события жизненного цикла новой сессии.
 Некорректные данные callback оставляют текущее соединение активным.
 
+Если в `didReceiveSettings` отсутствует объект настроек, число неконечно
+или вложенность настроек превышает 64 контейнера, клиент выдаёт
+`protocolError` и сохраняет последний корректный снимок.
+
 `settings` возвращает глубокую JSON-копию. Локальные настройки меняются только
 при принятии отправки и остаются оптимистичными до обновления через
 `didReceiveSettings`; принятие и событие `connected` не подтверждают сохранение
@@ -338,6 +350,9 @@ mirabox-sdk validate-plugin com.example.counter.sdPlugin \
 как диагностики. Каждая встроенная копия
 `mirabox-sdk.js` должна побайтово совпадать с установленным SDK; устаревшую или
 изменённую копию обновите через `copy-property-inspector --force`.
+Копирование отклоняет символьную ссылку на месте файла клиента даже с
+`--force`. Указывайте доверенный каталог. Используйте `--registry` только
+для доверенных модулей, поскольку импорт выполняет код Python.
 Ошибки содержат путь к полю или файлу и возвращают код `1`, успешная проверка —
 код `0`. Python-эквивалент:
 `validate_plugin(bundle_path, action_uuids=registry.action_uuids)` из
@@ -728,7 +743,9 @@ class MyPlugin(Plugin):
         )
 
     def on_system_did_wake_up(self, event: SystemDidWakeUpEvent) -> None:
-        refresh_shared_state()
+        self.context.stream_dock.send(
+            LogMessageCommand("system resumed"), deadline=monotonic() + 1.0
+        )
 ```
 
 Уже созданный экземпляр по-прежнему принимается как `plugin=existing_plugin`.
@@ -1042,6 +1059,7 @@ Deadline синхронных настроек также ограничивае
 ```python
 from time import monotonic
 
+next_settings = {**action.settings, "enabled": True}
 completion = action.set_settings_async(next_settings, deadline=monotonic() + 0.5)
 completion.add_done_callback(observe_command)
 ```
@@ -1180,6 +1198,12 @@ callback-ов ещё могут завершиться, останавливае
 `application.stop()`.
 
 ## Логирование
+
+При ошибках создания, запуска и остановки приложения `run_plugin_cli`
+записывает этап и тип исключения без текста и стека. Ошибки обработчиков
+завершения команд также журналируются по типу. Сбой такого обработчика на
+рабочем потоке SDK не прерывает завершение других команд. На главном
+потоке `SystemExit` и `KeyboardInterrupt` распространяются как обычно.
 
 По умолчанию логирование SDK отключено: сообщения не передаются корневому logger
 приложения и файл лога не создаётся. Включите диагностику явно перед вызовом

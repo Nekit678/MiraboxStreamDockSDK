@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from importlib.resources import files
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 PROPERTY_INSPECTOR_CLIENT_FILENAME = "mirabox-sdk.js"
 
@@ -46,7 +47,8 @@ def copy_property_inspector_client(
 
     Raises:
         IsADirectoryError: If the target filename already names a directory.
-        FileExistsError: If a different file exists and ``overwrite`` is false.
+        FileExistsError: If the client is a symlink, or a different file exists
+            and ``overwrite`` is false.
         OSError: If directories or the destination file cannot be read/written.
     """
 
@@ -55,6 +57,8 @@ def copy_property_inspector_client(
     target = destination / PROPERTY_INSPECTOR_CLIENT_FILENAME
     content = property_inspector_client_bytes()
 
+    if target.is_symlink():
+        raise FileExistsError(f"Refusing to follow a Property Inspector client symlink: {target}")
     if target.exists():
         if target.is_dir():
             raise IsADirectoryError(f"Property Inspector client target is a directory: {target}")
@@ -65,5 +69,13 @@ def copy_property_inspector_client(
                 f"Refusing to replace a different Property Inspector client: {target}"
             )
 
-    target.write_bytes(content)
+        # Replace the directory entry without writing through a link or
+        # truncating the previous client if the write fails.
+        with TemporaryDirectory(dir=destination) as staging:
+            temporary = Path(staging) / target.name
+            temporary.write_bytes(content)
+            temporary.replace(target)
+    else:
+        with target.open("xb") as stream:
+            stream.write(content)
     return target

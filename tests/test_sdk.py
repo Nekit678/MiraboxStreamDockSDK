@@ -577,6 +577,15 @@ class JsonCodecTests(unittest.TestCase):
                 invalid_codec,
             )
 
+    def test_parameterized_codec_can_be_constructed_and_remains_frozen(self) -> None:
+        codec = FunctionalJsonCodec[ExampleSettings](
+            decode_example_settings, encode_example_settings
+        )
+        settings = ExampleSettings("microphone")
+        self.assertEqual(codec.decode(codec.encode(settings)), settings)
+        with self.assertRaises(AttributeError):
+            codec.decoder = decode_example_settings  # type: ignore[misc]
+
     def test_builtin_codec_helpers_copy_json_objects_once(self) -> None:
         identity_codec = FunctionalJsonCodec[JsonObject](
             decoder=lambda value: value,

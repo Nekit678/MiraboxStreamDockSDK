@@ -96,7 +96,7 @@ PYTHONPATH=examples/counter_plugin/src \
 PyInstaller must run on Windows to produce the `.exe` expected by the manifest:
 
 ```powershell
-python -m pip install pyinstaller
+python -m pip install "pyinstaller>=6,<7"
 python -m PyInstaller --clean --noconfirm examples/counter_plugin/build.spec
 Copy-Item dist\CounterPlugin.exe `
   examples\counter_plugin\com.example.counter.sdPlugin\

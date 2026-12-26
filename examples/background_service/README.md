@@ -88,5 +88,5 @@ observer using managed logging and safe metadata only. Worker failures are
 recorded separately by the service and become shutdown cleanup failures; the
 SDK observer covers parser and action/plugin callbacks, not arbitrary threads.
 Exception messages and `diagnostic.error` may contain secrets and are not logged.
-The entry point also filters CLI lifecycle exception records to retain the error
-type without rendering the worker exception or its chained traceback.
+The SDK CLI logs the lifecycle stage and error type without rendering the
+worker exception or its chained traceback.

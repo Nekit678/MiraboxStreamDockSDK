@@ -73,6 +73,10 @@ def parse_plugin_cli_arguments(
             f"invalid JSON: {exc.msg}",
             path=("info",),
         ) from exc
+    except (RecursionError, ValueError) as exc:
+        raise InvalidPluginLaunchArgumentsError(
+            "invalid JSON: nesting or integer limit exceeded", path=("info",)
+        ) from exc
     return parse_plugin_launch_arguments(
         port=args.port,
         plugin_uuid=args.plugin_uuid,
@@ -119,8 +123,10 @@ def run_plugin_cli(
 
     try:
         application = build_application(launch_arguments)
-    except Exception:
-        active_logger.exception("Failed to build Stream Dock plugin")
+    except Exception as exc:
+        active_logger.error(
+            "Failed to build Stream Dock plugin; exception_type=%s", type(exc).__name__
+        )
         return 1
 
     exit_code = 0
@@ -128,14 +134,18 @@ def run_plugin_cli(
         application.run()
     except KeyboardInterrupt:
         active_logger.info("Plugin interrupted")
-    except Exception:
-        active_logger.exception("Plugin stopped because of an unexpected error")
+    except Exception as exc:
+        active_logger.error(
+            "Plugin stopped because of an unexpected error; exception_type=%s", type(exc).__name__
+        )
         exit_code = 1
     finally:
         try:
             application.stop()
-        except Exception:
-            active_logger.exception("Failed to stop Stream Dock plugin")
+        except Exception as exc:
+            active_logger.error(
+                "Failed to stop Stream Dock plugin; exception_type=%s", type(exc).__name__
+            )
             exit_code = 1
     outcome = getattr(application, "shutdown_outcome", None)
     if isinstance(outcome, ShutdownOutcome) and not outcome.successful:

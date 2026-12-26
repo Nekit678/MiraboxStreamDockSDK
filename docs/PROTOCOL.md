@@ -240,7 +240,8 @@ write facade.
 
 `CommandFuture.add_done_callback()` runs observers on the completing thread,
 or immediately on the registering thread for an already-completed command.
-Callbacks must stay short. Synchronous command sends and settings writes from
+Keep observers short. Worker-side observer failures are isolated and logged
+by exception type so the remaining commands can complete. Synchronous command sends and settings writes from
 these callbacks raise `OutboundCommandReentrancyError` before queue acceptance
 or local mutation; waiting for an unfinished command raises the same error.
 This also applies to late callbacks and `FakeStreamDockSender`. Follow-up
@@ -405,6 +406,10 @@ including when a listener reconnects during event dispatch or deferred failure.
 Launch values are validated before replacing the active session; invalid
 callback data leaves its connection, metadata and queued messages intact.
 
+A `didReceiveSettings` frame must supply a `payload.settings` object with
+finite numbers and at most 64 nested containers, counting that object as one.
+Invalid updates emit `protocolError` and leave the previous snapshot intact.
+
 `settings` returns a deep JSON snapshot. Settings writes update local optimistic
 state only after acceptance; a rejected write leaves it intact. Deferred failures
 do not roll back accepted writes. Only `didReceiveSettings` refreshes this state
@@ -434,7 +439,7 @@ once to avoid cycles. Symlinks escaping the bundle are rejected without
 inspecting their targets; unresolvable links and directory read failures are
 diagnostics.
 
-Pass `--registry MODULE:OBJECT` to import a populated `ActionRegistry` instance
+Only use trusted modules. Pass `--registry MODULE:OBJECT` to import a populated `ActionRegistry` instance
 and compare registered and manifest UUIDs in both directions. The module must
 load every action decorator without starting the plugin. Without this option,
 registry comparison is explicitly skipped. The public Python function

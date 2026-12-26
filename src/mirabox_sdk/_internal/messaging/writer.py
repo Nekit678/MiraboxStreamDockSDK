@@ -121,9 +121,6 @@ class CommandWriter(CommandWriterWorker):
 
         timeout = _validate_timeout(timeout)
         with self._condition:
-            if self._stopped:
-                self._fail_pending_locked()
-                return True
             self._stop_requested = True
             thread = self._thread
             if thread is None:
@@ -140,7 +137,11 @@ class CommandWriter(CommandWriterWorker):
         if thread.is_alive() and timeout is not None:
             self._stop_accepting(self._sink, "Raw outbound sink")
             # Unblock producers without extending the caller's timeout budget.
-        return not thread.is_alive()
+        if thread.is_alive():
+            return False
+        # The source may have closed before stop() requested receipt cleanup.
+        self._fail_pending()
+        return True
 
     def metrics(self) -> CommandWriterMetrics:
         """Return an atomic immutable snapshot of writer counters."""
@@ -210,12 +211,13 @@ class CommandWriter(CommandWriterWorker):
                 self._on_fatal_error(RuntimeWorkerError("Command writer", exc))
         finally:
             with self._condition:
-                if self._stop_requested:
-                    self._fail_pending_locked()
+                fail_pending = self._stop_requested
                 self._stopped = True
                 self._source_idle = True
                 self._in_flight = None
                 self._condition.notify_all()
+            if fail_pending:
+                self._fail_pending()
 
     def _process(self, submission: CommandSubmission) -> None:
         completion = submission.completion
@@ -332,14 +334,16 @@ class CommandWriter(CommandWriterWorker):
         except InvalidStateError:
             pass
 
-    def _fail_pending_locked(self) -> None:
-        pending = tuple(self._pending.items())
-        self._discarded_during_shutdown += len(pending)
+    def _fail_pending(self) -> None:
+        with self._condition:
+            pending = tuple(self._pending.values())
+            self._pending.clear()
+            self._discarded_during_shutdown += len(pending)
+        # Completing a future runs plugin callbacks synchronously.
         error = CommandWriterStoppedError(
             "Command writer stopped before transport receipt completed"
         )
-        for receipt, completion in pending:
-            self._pending.pop(receipt, None)
+        for completion in pending:
             self._finish_completion(completion, error=error)
 
     def _is_drained_locked(self) -> bool:

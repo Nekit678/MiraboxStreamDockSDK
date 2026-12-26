@@ -71,6 +71,25 @@ class VersionVerificationTests(unittest.TestCase):
         self.assertEqual(ci_versions, SUPPORTED_PYTHON_VERSIONS)
         self.assertEqual(project["tool"]["ruff"]["target-version"], "py311")
 
+    def test_examples_are_checked_before_release_and_built_on_windows(self) -> None:
+        workflows = PROJECT_ROOT / ".github" / "workflows"
+        ci = (workflows / "ci.yml").read_text(encoding="utf-8")
+        release = (workflows / "release.yml").read_text(encoding="utf-8")
+        self.assertNotIn("${{ github.ref_name }}", release)
+        self.assertIn('verify_version.py --tag "$GITHUB_REF_NAME"', release)
+        for example in ("counter_plugin", "background_service", "batched_settings"):
+            with self.subTest(example=example):
+                path = f"examples/{example}"
+                for file in ("CONTRIBUTING.md", "RELEASING.md", "README.md", "README.ru.md"):
+                    self.assertIn(
+                        f"{path}/tests", (PROJECT_ROOT / file).read_text(encoding="utf-8")
+                    )
+                for workflow in (ci, release):
+                    self.assertIn(f"unittest discover -s {path}/tests", workflow)
+                bundles = ci.split("  plugin-bundles:", 1)[1]
+                self.assertIn(f"{path}/build.spec", bundles)
+                self.assertIn(f"mirabox-sdk validate-plugin {path}/", bundles)
+
 
 class DistributionVerificationTests(unittest.TestCase):
     def _write_distribution(self, directory: Path) -> tuple[Path, Path]:
@@ -91,6 +110,20 @@ class DistributionVerificationTests(unittest.TestCase):
             expected = self._write_distribution(directory)
 
             self.assertEqual(verify_distribution(directory), expected)
+
+    def test_rejects_audit_reports_in_source_archive(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            directory = Path(temporary_directory)
+            _, source = self._write_distribution(directory)
+            for report in ("SDK_API_REVIEW.ru.md", "RELEASE_READINESS_0.5.0.ru.md"):
+                with self.subTest(report=report):
+                    with tarfile.open(source, mode="w:gz") as archive:
+                        for name in SDIST_REQUIRED_SUFFIXES | {f"docs/{report}"}:
+                            archive.addfile(
+                                tarfile.TarInfo(f"mirabox_stream_dock_sdk-0.5.0/{name}")
+                            )
+                    with self.assertRaisesRegex(ValueError, report):
+                        verify_distribution(directory)
 
     def test_rejects_removed_runtime_files_in_wheel_or_source(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:

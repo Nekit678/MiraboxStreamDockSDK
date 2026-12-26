@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from concurrent.futures import Future, InvalidStateError
 from math import isfinite
-from threading import Lock, local
+from threading import Lock, current_thread, local, main_thread
 from time import monotonic
 from typing import cast
+
+logger = logging.getLogger(__name__)
 
 
 class OutboundCommandBusError(RuntimeError):
@@ -165,6 +168,14 @@ class CommandFuture:
             _callback_context.depth += 1
             try:
                 callback(self)
+            except BaseException as exc:
+                # An observer must not terminate the deadline or transport worker
+                # and strand other commands. Preserve process control on the main thread.
+                if not isinstance(exc, Exception) and current_thread() is main_thread():
+                    raise
+                logger.error(
+                    "Command completion callback failed; exception_type=%s", type(exc).__name__
+                )
             finally:
                 _callback_context.depth -= 1
 

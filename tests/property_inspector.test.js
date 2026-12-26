@@ -493,6 +493,32 @@ for (const [name, operation] of Object.entries(operations)) {
   }
 }
 
+test("malformed settings report protocolError and preserve the last valid snapshot", () => {
+  const { client, connect } = createInspector();
+  const socket = connect({ count: 7 });
+  socket.open();
+  const errors = [];
+  const received = [];
+  client.on("protocolError", ({ error }) => errors.push(error));
+  client.on("didReceiveSettings", () => received.push(client.settings.count));
+  const nested = (depth) => `{"items":${"[".repeat(depth)}0${"]".repeat(depth)}}`;
+  for (const settings of ["null", "[]", '{"n":1e400}', nested(64), nested(20000)]) {
+    const data = `{"event":"didReceiveSettings","payload":{"settings":${settings}}}`;
+    socket.emit("message", { data });
+    assert.deepEqual(plain(client.settings), { count: 7 });
+  }
+  assert.equal(errors.length, 5);
+  socket.emit("message", {
+    data: `{"event":"didReceiveSettings","payload":{"settings":${nested(63)}}}`,
+  });
+  assert.deepEqual(plain(client.settings), JSON.parse(nested(63)));
+  socket.emit("message", {
+    data: JSON.stringify({ event: "didReceiveSettings", payload: { settings: { count: 8 } } }),
+  });
+  assert.deepEqual(received, [undefined, 8]);
+  assert.deepEqual(plain(client.settings), { count: 8 });
+});
+
 test("queued and immediate sends have distinct results and valid routing", () => {
   const { client, connect } = createInspector();
   const socket = connect({ count: 3 });

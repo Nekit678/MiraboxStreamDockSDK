@@ -109,7 +109,7 @@ class FakeSenderTests(unittest.TestCase):
             sender.send(LogMessageCommand("after callback"))
 
         thread = Thread(target=run)
-        with self.assertLogs("concurrent.futures", level="ERROR"):
+        with self.assertLogs("mirabox_sdk.completion", level="ERROR") as records:
             thread.start()
             try:
                 self.assertTrue(entered.wait(1))
@@ -117,6 +117,8 @@ class FakeSenderTests(unittest.TestCase):
             finally:
                 release.set()
                 thread.join(1)
+        self.assertIn("ValueError", str(records.output))
+        self.assertNotIn("observer failed", str(records.output))
         self.assertFalse(thread.is_alive())
         self.assertEqual(len(errors), 1)
         self.assertIsInstance(errors[0], OutboundCommandReentrancyError)

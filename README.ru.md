@@ -53,6 +53,7 @@
 
 ## Документация
 
+- [Переход с 0.4.0 на 0.5.0](docs/MIGRATION_0.5.0.ru.md)
 - [Установка SDK](#установка) и [сборка первого плагина](#новый-плагин-до-проверенного-bundle)
 - [Быстрый старт](#быстрый-старт) · [Действие со счётчиком](#действие-со-счётчиком) · [Синхронные и асинхронные методы](#синхронные-и-асинхронные-методы)
 - [Справочник SDK](docs/REFERENCE.ru.md) · [Карта протокола](https://github.com/Nekit678/MiraboxStreamDockSDK/blob/main/docs/PROTOCOL.md)
@@ -121,9 +122,10 @@ mirabox-sdk validate-plugin com.example.hello.sdPlugin --registry dock_plugin.bo
 **Examples → Hello**. Валидатор проверяет файлы и UUID реестра.
 Для проверки нужен собранный `Plugin.exe`. Валидатор его не запускает.
 
-При запуске сгенерированный плагин включает логирование уровня `INFO` в stderr.
-Без консоли `Plugin.exe` пишет в файл с ротацией
-`%USERPROFILE%\.mirabox\com.example.hello\plugin.log`.
+При запуске из исходников сгенерированный плагин пишет сообщения уровня `INFO`
+в stderr, если поток доступен. Собранный `Plugin.exe` всегда использует файл
+с ротацией `%USERPROFILE%\.mirabox\com.example.hello\plugin.log`, даже если хост
+перенаправляет stderr.
 Логгер плагина в пространстве имён `mirabox_sdk.plugins` использует очередь SDK.
 В `bootstrap.py` функция `observe_error` подключена через `error_observer` и получает
 ошибки протокола и обработчиков событий. О сбоях асинхронного обновления
@@ -274,7 +276,7 @@ Stream Dock создаёт и удаляет контексты событиям
 Сборка исполняемого файла в Windows:
 
 ```powershell
-python -m pip install pyinstaller
+python -m pip install "pyinstaller>=6,<7"
 python -m PyInstaller --clean --noconfirm examples/counter_plugin/build.spec
 Copy-Item dist\CounterPlugin.exe `
   examples\counter_plugin\com.example.counter.sdPlugin\
@@ -470,8 +472,8 @@ registry использует изолированные settings context manage
 Dock не требуется. CI проверяет SDK в Linux и Windows на всех поддерживаемых
 версиях Python.
 
-Mypy следует по импортам исходников SDK и обоих примеров. CI также проверяет
-исходники созданного проекта и собирает/валидирует оба новых bundle в Windows.
+Mypy проверяет SDK и все три примера с учётом импортов. CI также проверяет
+сгенерированный проект и собирает и валидирует все четыре плагина в Windows.
 Проверка типов wheel
 устанавливает собранный пакет и закреплённую версию mypy во временное виртуальное
 окружение вне репозитория. Она проверяет consumer fixtures, отклоняет неверные

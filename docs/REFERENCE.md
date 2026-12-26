@@ -1,6 +1,6 @@
 # SDK reference
 
-[Quick start](../README.md#quick-start) · [Sync and async methods](../README.md#sync-and-async-methods) · [Protocol map](PROTOCOL.md) · [Русский](REFERENCE.ru.md)
+[Quick start](../README.md#quick-start) · [Sync and async methods](../README.md#sync-and-async-methods) · [Protocol map](PROTOCOL.md) · [Migration from 0.4.0](MIGRATION_0.5.0.md) · [Русский](REFERENCE.ru.md)
 
 - [API overview](#api-overview)
 - [Action registration](#action-registration)
@@ -54,7 +54,7 @@ and cannot be passed to `StreamDockApplication`. Application composition accepts
 selection uses `RuntimeDispatcherConfig`; transport and scheduler adapters and the
 concrete runtime are internal implementation details.
 
-The unreleased API removes the `ActionFactory`, `HandlerSchedulerFactory`,
+The 0.5.0 API omits the `ActionFactory`, `HandlerSchedulerFactory`,
 `WebSocketConnectorFactory`, `StreamDockRuntime`, and
 `StreamDockRuntimeLifecycleError` exports, and the `connector_factory` /
 `scheduler_factory` application parameters. Replace test connectors with
@@ -146,8 +146,8 @@ Actions use `JsonObject` by default. For a custom type, pass a matching
 `JsonCodec` to `registry.register()`. The [typed action test](#testing-typed-actions)
 shows how to decode input and verify the resulting command.
 
-Registration keeps the codec local to that UUID and registry and checks the
-action's settings and dependency types, including when a custom constructor
+Registration keeps the codec local to that UUID and registry. Static type
+checkers verify the action's settings and dependency types, including when a custom constructor
 accepts a wider settings argument. The decorator returns the original class;
 the registry creates an internal subclass with the registered codec, preserving
 `isinstance(action, YourAction)` and custom constructors and classmethod decoders.
@@ -164,6 +164,9 @@ are wrapped with the relevant event name and settings path.
 
 ## Global settings
 
+The examples below assume a connected `application` with loaded global
+settings containing an `items` list. Reuse `append_items` in the async version.
+
 `application.global_settings` is the one runtime-owned facade shared by the
 application and context-aware action-dependency and service factories. Use
 `update()` when several in-memory changes belong to one logical operation. The
@@ -172,6 +175,10 @@ back the complete update:
 
 ```python
 from time import monotonic
+
+from mirabox_sdk import JsonObject
+
+values = ["first", "second"]
 
 
 def append_items(settings: JsonObject) -> None:
@@ -303,6 +310,10 @@ unsent queued messages through `sendError`. Old socket events cannot change
 the new session's settings, queue, or lifecycle events. Invalid callback data
 leaves the current connection intact.
 
+If `didReceiveSettings` lacks a settings object, contains a non-finite
+settings number or exceeds 64 nested settings containers, the client emits
+`protocolError` and keeps the last valid snapshot.
+
 `settings` returns a deep JSON copy. Local settings change only when a send is
 accepted and remain optimistic until `didReceiveSettings` refreshes them;
 neither acceptance nor `connected` confirms host persistence. Deferred failures
@@ -331,6 +342,9 @@ and their targets are not inspected. Unresolvable links and directory read
 errors are reported as diagnostics.
 Every bundled `mirabox-sdk.js` must match the installed SDK byte for byte;
 refresh stale or modified copies with `copy-property-inspector --force`.
+Copying refuses a symlink at the client filename even with `--force`.
+Use a trusted destination directory and only pass trusted modules to
+`--registry`, since importing them executes Python code.
 Errors include a field or file path and return exit code `1`; success returns
 `0`. The Python equivalent is
 `validate_plugin(bundle_path, action_uuids=registry.action_uuids)`, exported from
@@ -720,7 +734,9 @@ class MyPlugin(Plugin):
         )
 
     def on_system_did_wake_up(self, event: SystemDidWakeUpEvent) -> None:
-        refresh_shared_state()
+        self.context.stream_dock.send(
+            LogMessageCommand("system resumed"), deadline=monotonic() + 1.0
+        )
 ```
 
 An already-constructed instance is still accepted as `plugin=existing_plugin`.
@@ -1026,6 +1042,7 @@ Synchronous settings deadlines also cover waiting for an earlier transaction.
 ```python
 from time import monotonic
 
+next_settings = {**action.settings, "enabled": True}
 completion = action.set_settings_async(next_settings, deadline=monotonic() + 0.5)
 completion.add_done_callback(observe_command)
 ```
@@ -1162,6 +1179,12 @@ all action contexts. A background thread that needs to interrupt `run()` calls
 `application.stop()`.
 
 ## Logging
+
+When construction, execution or shutdown fails, `run_plugin_cli` logs the
+stage and exception type without exception text or traceback. Command
+completion observers also report failures by type. A failing observer on
+an SDK worker cannot interrupt completion of other commands. On the main
+thread, `SystemExit` and `KeyboardInterrupt` propagate normally.
 
 SDK logging is disabled by default: it does not propagate to the application's
 root logger and does not create a log file. Enable diagnostics explicitly before

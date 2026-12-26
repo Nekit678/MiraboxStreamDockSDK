@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import unittest
-from threading import Event, current_thread
+from threading import Event, Thread, current_thread
 from threading import enumerate as enumerate_threads
 from time import monotonic
 
@@ -326,6 +326,65 @@ class CommandWriterTests(unittest.TestCase):
         for completion in completions:
             self.assertIsNone(completion.result(timeout=0))
         self.assertEqual(writer.metrics().frames_enqueued, 2)
+
+    def test_exiting_observer_does_not_strand_later_shutdown_completions(self) -> None:
+        commands = OutboundCommandQueue(2)
+        raw = RawOutboundQueue(2)
+        writer = CommandWriter(commands, _RecordingEncoder(), raw)
+        first = commands.send_async(LogMessageCommand("first"))
+        second = commands.send_async(LogMessageCommand("second"))
+
+        def exit_observer(_completion):
+            raise SystemExit("private observer data")
+
+        first.add_done_callback(exit_observer)
+        writer.start()
+        raw.receive(timeout=1)
+        raw.receive(timeout=1)
+        with self.assertLogs("mirabox_sdk.completion", level="ERROR") as records:
+            self.assertTrue(writer.stop(timeout=1))
+            self.assertTrue(second.done())
+        self.assertIn("SystemExit", str(records.output))
+        self.assertNotIn("private observer data", str(records.output))
+        for completion in (first, second):
+            with self.assertRaises(CommandWriterStoppedError):
+                completion.result(timeout=0)
+
+    def test_shutdown_observer_does_not_block_metrics_on_another_thread(self) -> None:
+        commands = OutboundCommandQueue(1)
+        raw = RawOutboundQueue(1)
+        writer = CommandWriter(commands, _RecordingEncoder(), raw)
+        completion = commands.send_async(LogMessageCommand("pending"))
+        entered = Event()
+        release = Event()
+
+        def observe(_completion):
+            entered.set()
+            release.wait(3)
+
+        completion.add_done_callback(observe)
+        writer.start()
+        raw.receive(timeout=1)
+        read = Event()
+        results = []
+
+        def read_metrics():
+            writer.metrics()
+            read.set()
+
+        stopper = Thread(target=lambda: results.append(writer.stop(timeout=3)))
+        reader = Thread(target=read_metrics)
+        stopper.start()
+        try:
+            self.assertTrue(entered.wait(1))
+            reader.start()
+            self.assertTrue(read.wait(1))
+        finally:
+            release.set()
+            stopper.join(1)
+            if reader.ident is not None:
+                reader.join(1)
+        self.assertEqual(results, [True])
 
     def test_external_stop_fails_a_receipt_that_never_finishes(self) -> None:
         commands = OutboundCommandQueue(1)

@@ -147,6 +147,51 @@ class ScaffoldingTests(unittest.TestCase):
             self.assertIn("exception_type=RuntimeError", logs)
             self.assertNotIn("private", logs)
 
+    def test_frozen_entry_points_use_files_even_with_redirected_stderr(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory) / "plugin"
+            result, output = self._init(project, "com.example.hello", "Hello")
+            self.assertEqual(result, 0, output)
+            examples = Path(__file__).resolve().parents[1] / "examples"
+            for root, module, name in (
+                (project, "dock_plugin", "hello"),
+                (examples / "counter_plugin", "counter_plugin", "counter"),
+                (examples / "background_service", "heartbeat_plugin", "heartbeat"),
+                (examples / "batched_settings", "batched_plugin", "batched"),
+            ):
+                with self.subTest(module=module):
+                    uuid = f"com.example.{name}"
+                    frozen = self._run(
+                        root,
+                        "-c",
+                        dedent("""
+                            import runpy
+                            import sys
+                            from pathlib import Path
+                            from unittest.mock import patch
+
+                            module, home = sys.argv[1:3]
+                            del sys.argv[1:3]
+                            sys.frozen = True
+                            with patch.object(Path, "home", return_value=Path(home)):
+                                runpy.run_module(module, run_name="__main__")
+                        """),
+                        module,
+                        directory,
+                        "-port",
+                        "12345",
+                        "-pluginUUID",
+                        uuid,
+                        "-registerEvent",
+                        "registerPlugin",
+                        "-info",
+                        "{broken",
+                    )
+                    self.assertEqual(frozen.returncode, 2, frozen.stderr)
+                    self.assertEqual(frozen.stderr, "")
+                    log = Path(directory) / ".mirabox" / uuid / "plugin.log"
+                    self.assertIn("invalid launch arguments", log.read_text(encoding="utf-8"))
+
     def test_refuses_existing_directories_and_files_without_changes(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

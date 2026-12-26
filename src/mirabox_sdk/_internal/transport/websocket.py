@@ -54,6 +54,8 @@ class WebSocketConnectorClosedError(WebSocketConnectorError):
 class _AbortableWebSocket(Protocol):
     def abort(self) -> None: ...
 
+    def shutdown(self) -> None: ...
+
 
 class _WebSocketApp(Protocol):
     @property
@@ -336,12 +338,14 @@ class WebSocketClientConnector(WebSocketConnector):
             self._condition.notify_all()
             socket = self._ws.sock
         # close() performs a WebSocket handshake and can wait on the send lock.
-        # abort() shuts down the socket directly, interrupting the blocked write.
+        # abort() wakes readers, but on Windows a blocked send can survive
+        # SHUT_RDWR. shutdown() also closes the underlying socket handle.
         if socket is not None:
-            try:
-                socket.abort()
-            except Exception as exc:
-                self._publish_transport_error(exc)
+            for interrupt in (socket.abort, socket.shutdown):
+                try:
+                    interrupt()
+                except Exception as exc:
+                    self._publish_transport_error(exc)
 
     def _on_open(self, _ws: object) -> None:
         with self._condition:
@@ -391,6 +395,27 @@ class WebSocketClientConnector(WebSocketConnector):
                 self._inbound_frames_rejected += 1
 
     def _on_error(self, _ws: object, error: Any) -> None:
+        # 1.9.2 marks peer Close frames on the exception and forwards the
+        # metadata to on_close. A lost connection lacks these attributes.
+        if (
+            isinstance(error, websocket.WebSocketConnectionClosedException)
+            and hasattr(error, "status_code")
+            and hasattr(error, "reason")
+        ):
+            return
+        # websocket-client 1.9.0 delivers a validated peer Close frame here,
+        # then calls on_close without its status or reason.
+        if isinstance(error, websocket.ABNF) and error.opcode == websocket.ABNF.OPCODE_CLOSE:
+            data = error.data
+            if isinstance(data, bytes):
+                try:
+                    error.validate()
+                    reason = data[2:].decode("utf-8") if data else None
+                except (websocket.WebSocketProtocolException, UnicodeDecodeError) as exc:
+                    self._publish_transport_error(exc)
+                    return
+                self._handle_disconnect(int.from_bytes(data[:2], "big") if data else None, reason)
+                return
         self._publish_transport_error(_as_exception(error))
 
     def _on_close(

@@ -304,7 +304,7 @@ jobs:
           retention-days: 14
 
   plugin-bundles:
-    name: Generated and service bundles (Windows, Python 3.11)
+    name: Generated and example bundles (Windows, Python 3.11)
     runs-on: windows-latest
     timeout-minutes: 15
 
@@ -333,6 +333,14 @@ jobs:
           python -m PyInstaller --clean --noconfirm --distpath build/scaffold/dist --workpath build/scaffold/build build/scaffold/build.spec
           Copy-Item build/scaffold/dist/Plugin.exe build/scaffold/com.example.scaffold.sdPlugin/
           mirabox-sdk validate-plugin build/scaffold/com.example.scaffold.sdPlugin --registry dock_plugin.bootstrap:ACTION_REGISTRY
+
+      - name: Build and validate the Counter bundle
+        run: |
+          python -m PyInstaller --clean --noconfirm --distpath build/counter-dist --workpath build/counter-work examples/counter_plugin/build.spec
+          Copy-Item build/counter-dist/CounterPlugin.exe examples/counter_plugin/com.example.counter.sdPlugin/
+          mirabox-sdk validate-plugin examples/counter_plugin/com.example.counter.sdPlugin --registry counter_plugin.bootstrap:ACTION_REGISTRY
+        env:
+          PYTHONPATH: examples/counter_plugin/src
 
       - name: Build and validate the service bundle
         run: |
